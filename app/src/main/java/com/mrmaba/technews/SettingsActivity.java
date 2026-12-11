@@ -61,7 +61,9 @@ public class SettingsActivity extends Activity {
 
     private void showDiagnostics() {
         java.util.List<String> lines = LinkResolver.debugLog();
-        String text = lines.isEmpty() ? "لا يوجد سجل بعد" : android.text.TextUtils.join("\n", lines);
+        String crash = MrmabaCrash.last(this);
+        String text = (crash.isEmpty() ? "" : "آخر انهيار:\n" + crash + "\n---\n")
+                + (lines.isEmpty() ? "لا يوجد سجل بعد" : android.text.TextUtils.join("\n", lines));
         new android.app.AlertDialog.Builder(this)
                 .setTitle(R.string.thumbs_debug)
                 .setMessage(text)

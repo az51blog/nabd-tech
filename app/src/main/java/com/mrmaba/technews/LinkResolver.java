@@ -49,7 +49,7 @@ public final class LinkResolver {
     private static final String TAG = "NabdThumbs";
     private static final String CACHE_FILE = "link_cache4.json";
     private static final int MAX_CACHE_ENTRIES = 600;
-    private static final int MAX_PAGE_BYTES = 500 * 1024;
+    private static final int MAX_PAGE_BYTES = 320 * 1024;
     /** Google's own article page is about 640KB and the handover parameters sit deep in it. */
     private static final int GOOGLE_PAGE_BYTES = 1600 * 1024;
     private static final int PER_REFRESH_BUDGET = 40;
@@ -159,6 +159,16 @@ public final class LinkResolver {
     }
 
     private String[] resolve(String link, String[] known) {
+        try {
+            return resolveInner(link, known);
+        } catch (Throwable t) {
+            // Whatever a page, a regex or a bad URL does, it stays inside this row.
+            note("resolve crashed " + t.getClass().getSimpleName() + ": " + shorten(link));
+            return null;
+        }
+    }
+
+    private String[] resolveInner(String link, String[] known) {
         String publisher = known != null && known[0] != null && !known[0].isEmpty() ? known[0] : link;
         String image = null;
         String source = "none";
@@ -195,13 +205,7 @@ public final class LinkResolver {
                                 image = body.url;
                                 source = "article-image";
                             } else {
-                                PageImage.Result anywhere = PageImage.largestImage(page.body, publisher, false);
-                                if (anywhere.url != null && !anywhere.url.equals(found.url)) {
-                                    image = anywhere.url;
-                                    source = "page-image";
-                                } else {
-                                    note("no story photo behind the default: " + host);
-                                }
+                                note("no story photo behind the default: " + host);
                             }
                         } else {
                             declaredByHost.put(host, found.url);

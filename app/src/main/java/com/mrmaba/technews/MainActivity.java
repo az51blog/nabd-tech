@@ -60,6 +60,7 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle, 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        MrmabaCrash.install(this);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_main);
         InsetsUtil.apply(findViewById(R.id.root));
@@ -123,7 +124,9 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle, 
         // failed and why, so a bad round is never guesswork.
         status.setOnLongClickListener(v -> {
             List<String> lines = LinkResolver.debugLog();
-            String text = lines.isEmpty() ? "لا يوجد سجل بعد" : android.text.TextUtils.join("\n", lines);
+            String crash = MrmabaCrash.last(this);
+            String text = (crash.isEmpty() ? "" : "آخر انهيار:\n" + crash + "\n---\n")
+                    + (lines.isEmpty() ? "لا يوجد سجل بعد" : android.text.TextUtils.join("\n", lines));
             new AlertDialog.Builder(this)
                     .setTitle(R.string.thumbs_debug)
                     .setMessage(text)

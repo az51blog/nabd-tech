@@ -43,11 +43,11 @@ import java.util.concurrent.Executors;
 public final class LinkResolver {
 
     public interface Callback {
-        void onResolved(String link, String resolvedUrl, String imageUrl);
+        void onResolved(String link, String resolvedUrl, String imageUrl, String summary);
     }
 
     private static final String TAG = "NabdThumbs";
-    private static final String CACHE_FILE = "link_cache4.json";
+    private static final String CACHE_FILE = "link_cache7.json";
     private static final int MAX_CACHE_ENTRIES = 600;
     private static final int MAX_PAGE_BYTES = 320 * 1024;
     /** Google's own article page is about 640KB and the handover parameters sit deep in it. */
@@ -115,13 +115,13 @@ public final class LinkResolver {
         return link == null ? null : cache.get(link);
     }
 
-    public void request(final String link, final Callback callback) {
+    public void request(final String link, final String title, final Callback callback) {
         if (link == null || link.isEmpty()) {
             return;
         }
         String[] known = cache.get(link);
         if (known != null && known[1] != null && !known[1].isEmpty()) {
-            callback.onResolved(link, known[0], known[1]);
+            callback.onResolved(link, known[0], known[1], known.length > 3 ? known[3] : "");
             return;
         }
         if (known != null && System.currentTimeMillis() - stamp(known) < IMAGE_RETRY_MS) {
@@ -140,7 +140,7 @@ public final class LinkResolver {
         pool.execute(new Runnable() {
             @Override
             public void run() {
-                final String[] result = resolve(link, known);
+                final String[] result = resolve(link, known, title);
                 inFlight.remove(link);
                 if (result == null) {
                     failedAt.put(link, System.currentTimeMillis());
@@ -151,16 +151,16 @@ public final class LinkResolver {
                 main.post(new Runnable() {
                     @Override
                     public void run() {
-                        callback.onResolved(link, result[0], result[1]);
+                        callback.onResolved(link, result[0], result[1], result[3]);
                     }
                 });
             }
         });
     }
 
-    private String[] resolve(String link, String[] known) {
+    private String[] resolve(String link, String[] known, String title) {
         try {
-            return resolveInner(link, known);
+            return resolveInner(link, known, title);
         } catch (Throwable t) {
             // Whatever a page, a regex or a bad URL does, it stays inside this row.
             note("resolve crashed " + t.getClass().getSimpleName() + ": " + shorten(link));
@@ -168,9 +168,10 @@ public final class LinkResolver {
         }
     }
 
-    private String[] resolveInner(String link, String[] known) {
+    private String[] resolveInner(String link, String[] known, String title) {
         String publisher = known != null && known[0] != null && !known[0].isEmpty() ? known[0] : link;
         String image = null;
+        String summary = "";
         String source = "none";
 
         if (GoogleNewsResolver.looksLikeGoogleNews(link)) {
@@ -189,6 +190,7 @@ public final class LinkResolver {
             if (!publisher.equals(link)) {
                 GoogleNewsResolver.Page page = GoogleNewsResolver.fetchPage(publisher, MAX_PAGE_BYTES);
                 if (page.body != null) {
+                    summary = Summary.of(page.body, title);
                     PageImage.Result found = PageImage.find(page.body, publisher);
                     String host = hostOf(publisher);
                     if (found.url != null) {
@@ -222,6 +224,7 @@ public final class LinkResolver {
         } else {
             GoogleNewsResolver.Page page = GoogleNewsResolver.fetchPage(publisher, MAX_PAGE_BYTES);
             if (page.body != null) {
+                summary = Summary.of(page.body, title);
                 PageImage.Result found = PageImage.find(page.body, publisher);
                 if (found.url != null) {
                     image = found.url;
@@ -235,11 +238,13 @@ public final class LinkResolver {
         }
 
         note((image == null ? "NO IMAGE" : "image " + source + " " + hostOf(image))
+                + (summary.isEmpty() ? " | no summary" : " | summary " + summary.length() + "c")
                 + " | " + hostOf(link));
         if (image == null && publisher.equals(link) && GoogleNewsResolver.looksLikeGoogleNews(link)) {
             return null;
         }
-        return new String[]{publisher, image == null ? "" : image, String.valueOf(System.currentTimeMillis())};
+        return new String[]{publisher, image == null ? "" : image,
+                String.valueOf(System.currentTimeMillis()), summary};
     }
 
     private static long stamp(String[] entry) {
@@ -290,7 +295,7 @@ public final class LinkResolver {
                     continue;
                 }
                 cache.put(key, new String[]{value.optString(0, ""), value.optString(1, ""),
-                        value.optString(2, "0")});
+                        value.optString(2, "0"), value.optString(3, "")});
             }
         } catch (Exception ignored) {
             cache.clear();
@@ -318,7 +323,8 @@ public final class LinkResolver {
                 root.put(entry.getKey(), new JSONArray()
                         .put(entry.getValue()[0])
                         .put(entry.getValue()[1])
-                        .put(entry.getValue()[2]));
+                        .put(entry.getValue()[2])
+                        .put(entry.getValue().length > 3 ? entry.getValue()[3] : ""));
             }
             FileOutputStream out = new FileOutputStream(cacheFile);
             try {

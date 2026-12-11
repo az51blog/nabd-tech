@@ -90,6 +90,7 @@ public class NewsAdapter extends BaseAdapter {
             Holder holder = new Holder();
             holder.headline = view.findViewById(R.id.headline);
             holder.meta = view.findViewById(R.id.meta);
+            holder.summary = view.findViewById(R.id.summary);
             holder.thumb = view.findViewById(R.id.thumb);
             holder.save = view.findViewById(R.id.save);
             // A focusable child would swallow the row tap on some devices.
@@ -101,6 +102,7 @@ public class NewsAdapter extends BaseAdapter {
         final NewsItem item = items.get(position);
         holder.headline.setText(item.title);
         holder.meta.setText(metaFor(item));
+        bindSummary(item, holder.summary);
         bindThumb(item, holder.thumb);
         boolean isSaved = item.link != null && saved.contains(item.link);
         holder.save.setImageResource(isSaved ? R.drawable.ic_bookmark_filled : R.drawable.ic_bookmark);
@@ -116,6 +118,26 @@ public class NewsAdapter extends BaseAdapter {
             }
         });
         return view;
+    }
+
+    /** The three-line summary, when the article produced one worth showing. */
+    private void bindSummary(NewsItem item, TextView view) {
+        String summary = summaryFor(item);
+        if (summary == null || summary.isEmpty()) {
+            view.setVisibility(View.GONE);
+            view.setText("");
+        } else {
+            view.setText(summary);
+            view.setVisibility(View.VISIBLE);
+        }
+    }
+
+    public String summaryFor(NewsItem item) {
+        if (item == null || item.link == null) {
+            return "";
+        }
+        String[] known = resolver.cached(item.link);
+        return known != null && known.length > 3 ? known[3] : "";
     }
 
     /** The image this row would use right now, or null when it has none yet. */
@@ -154,10 +176,10 @@ public class NewsAdapter extends BaseAdapter {
             image = known[1];
         }
         ImageLoader.get().loadChain(chain(image, item.outletHost), thumb, token);
-        if (image == null || image.isEmpty()) {
+        if (link != null && (image == null || image.isEmpty() || summaryFor(item).isEmpty())) {
             if (link != null) {
                 bound.put(link, new WeakReference<>(thumb));
-                resolver.request(link, (resolvedLink, resolvedUrl, imageUrl) -> {
+                resolver.request(link, item.title, (resolvedLink, resolvedUrl, imageUrl, summary) -> {
                     WeakReference<ImageView> reference = bound.get(resolvedLink);
                     ImageView view = reference == null ? null : reference.get();
                     if (view != null && imageUrl != null && !imageUrl.isEmpty()) {
@@ -198,6 +220,7 @@ public class NewsAdapter extends BaseAdapter {
     private static class Holder {
         TextView headline;
         TextView meta;
+        TextView summary;
         ImageView thumb;
         ImageButton save;
     }

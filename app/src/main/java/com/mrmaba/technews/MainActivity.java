@@ -47,6 +47,15 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle, 
     private LinearLayout tabsRow;
     private Categories.Category selectedCategory = Categories.Category.ALL;
     private final List<NewsItem> allItems = new ArrayList<>();
+    private String statusBase = "";
+    private final android.os.Handler ticker = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            updateStatusLine();
+            ticker.postDelayed(this, 1500);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -104,6 +113,8 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle, 
             }
         });
 
+        clearCachesOnce();
+
         NotificationHelper.ensureChannels(this);
         Scheduler.apply(this);
         askForNotificationPermission();
@@ -127,16 +138,64 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle, 
                 allItems.clear();
                 allItems.addAll(items);
                 applyFilter(search.getText().toString());
-                status.setText(getString(R.string.offline_cached));
+                setStatusBase(getString(R.string.offline_cached));
             }
         });
 
         refresh(true);
     }
 
+    /**
+     * A new build starts from nothing: build 2 and build 3 both left answers behind
+     * that could keep a row on a logo for ever, and no cache is worth that.
+     */
+    private void clearCachesOnce() {
+        int versionCode;
+        try {
+            versionCode = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        } catch (Exception e) {
+            return;
+        }
+        if (prefs.lastBuildCode() == versionCode) {
+            return;
+        }
+        for (String name : new String[]{"news_cache.json", "news_cache3.json", "news_cache4.json",
+                "link_cache.json", "link_cache3.json", "link_cache4.json"}) {
+            try {
+                new java.io.File(getFilesDir(), name).delete();
+            } catch (Exception ignored) {
+                // nothing to do
+            }
+        }
+        LinkResolver.get(this).clearCache();
+        ThumbLog.add("new build " + versionCode + ": every cache cleared");
+        prefs.setLastBuildCode(versionCode);
+    }
+
+    /** "صور ٣/٩": how many rows on screen have a picture that actually downloaded. */
+    private void updateStatusLine() {
+        int total = adapter == null ? 0 : adapter.getCount();
+        int with = 0;
+        for (int i = 0; i < total; i++) {
+            String image = adapter.imageFor(adapter.getItem(i));
+            if (ImageLoader.get().succeeded(image)) {
+                with++;
+            }
+        }
+        String photos = "صور " + with + "/" + total;
+        status.setText(statusBase.isEmpty() ? photos : statusBase + " · " + photos);
+    }
+
+    private void setStatusBase(String text) {
+        statusBase = text;
+        updateStatusLine();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        ticker.removeCallbacks(tick);
+        ticker.post(tick);
         adapter.setSaved(savedLinks());
         // Images resolved while he was reading are on disk now.
         adapter.notifyDataSetChanged();
@@ -224,7 +283,7 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle, 
             progress.setVisibility(View.VISIBLE);
         }
         LinkResolver.get(this).startRefresh();
-        status.setText(R.string.loading);
+        setStatusBase(getString(R.string.loading));
         repository.refresh(new FeedRepository.Callback() {
             @Override
             public void onLoaded(List<NewsItem> items, boolean fromCache, int sourcesOk, String error) {
@@ -235,10 +294,10 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle, 
                     allItems.addAll(items);
                     applyFilter(search.getText().toString());
                     String time = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
-                    status.setText(getString(R.string.sources_label, sourcesOk) + " · " + time);
+                    setStatusBase(getString(R.string.sources_label, sourcesOk) + " · " + time);
                 } else {
                     String message = error != null ? getString(R.string.error_prefix) + error : getString(R.string.empty);
-                    status.setText(message);
+                    setStatusBase(message);
                     empty.setText(R.string.empty);
                     empty.setVisibility(adapter.getCount() == 0 ? View.VISIBLE : View.GONE);
                 }

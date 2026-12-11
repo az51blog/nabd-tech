@@ -99,6 +99,14 @@ public final class Prefs {
         return best;
     }
 
+    public int lastBuildCode() {
+        return prefs.getInt("last_build_code", 0);
+    }
+
+    public void setLastBuildCode(int code) {
+        prefs.edit().putInt("last_build_code", code).apply();
+    }
+
     public String lastSeenLink() {
         return prefs.getString(KEY_LAST_SEEN, null);
     }

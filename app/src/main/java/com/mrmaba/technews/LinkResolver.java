@@ -47,7 +47,7 @@ public final class LinkResolver {
     }
 
     private static final String TAG = "NabdThumbs";
-    private static final String CACHE_FILE = "link_cache3.json";
+    private static final String CACHE_FILE = "link_cache4.json";
     private static final int MAX_CACHE_ENTRIES = 600;
     private static final int MAX_PAGE_BYTES = 500 * 1024;
     /** Google's own article page is about 640KB and the handover parameters sit deep in it. */
@@ -56,11 +56,10 @@ public final class LinkResolver {
     /** A link that produced nothing at all is retried after this long. */
     private static final long FAILURE_BACKOFF_MS = 5L * 60 * 1000;
     /** A story whose publisher was found but that had no picture is re-checked after this. */
-    private static final long IMAGE_RETRY_MS = 2L * 60 * 1000;
+    private static final long IMAGE_RETRY_MS = 30L * 1000;
     private static final int MAX_LOG_LINES = 40;
 
     private static LinkResolver instance;
-    private static final LinkedList<String> DEBUG_LOG = new LinkedList<>();
 
     private final File cacheFile;
     /** link -> {publisherUrl, imageUrl, timestamp} */
@@ -86,21 +85,23 @@ public final class LinkResolver {
 
     /** Newest first, for the debug screen. */
     public static List<String> debugLog() {
-        synchronized (DEBUG_LOG) {
-            return new ArrayList<>(DEBUG_LOG);
-        }
+        return ThumbLog.lines();
     }
 
     static void note(String line) {
-        String stamped = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new Date())
-                + "  " + line;
-        Log.d(TAG, stamped);
-        synchronized (DEBUG_LOG) {
-            DEBUG_LOG.addFirst(stamped);
-            while (DEBUG_LOG.size() > MAX_LOG_LINES) {
-                DEBUG_LOG.removeLast();
-            }
+        ThumbLog.add(line);
+    }
+
+    /** Drops every remembered answer so the next refresh resolves the list again. */
+    public void clearCache() {
+        cache.clear();
+        failedAt.clear();
+        try {
+            cacheFile.delete();
+        } catch (Exception ignored) {
+            // nothing to do
         }
+        note("cache cleared by hand");
     }
 
     public void startRefresh() {

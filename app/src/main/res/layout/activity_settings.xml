@@ -175,6 +175,41 @@
                 android:text="@string/adblock_note"
                 android:textColor="@color/textMuted"
                 android:textSize="12sp" />
+    
+        <LinearLayout
+            android:id="@+id/diagnostics_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:orientation="horizontal"
+            android:background="?android:attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingTop="12dp"
+            android:paddingBottom="12dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/diagnostics_title"
+                android:textColor="@color/textPrimary"
+                android:textSize="15sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/diagnostics_open"
+                android:textColor="@color/accent"
+                android:textSize="13sp" />
         </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="24dp"
+            android:text="@string/diagnostics_note"
+            android:textColor="@color/textMuted"
+            android:textSize="12sp" />
+    </LinearLayout>
     </ScrollView>
 </LinearLayout>

@@ -54,7 +54,7 @@ public final class FeedRepository {
 
     public FeedRepository(Context context) {
         Context app = context.getApplicationContext();
-        this.cacheFile = new File(app.getFilesDir(), "news_cache.json");
+        this.cacheFile = new File(app.getFilesDir(), "news_cache4.json");
         this.prefs = new Prefs(app);
     }
 

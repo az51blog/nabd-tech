@@ -16,6 +16,18 @@ import java.util.concurrent.Executors;
 /** Tiny thumbnail loader: memory cache, three worker threads, no image library. */
 public final class ImageLoader {
 
+    /** A real phone browser, because several image hosts refuse anything else. */
+    static final String MOBILE_UA = "Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 "
+            + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
+
+    private final java.util.Set<String> decoded =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    /** True once this exact image address has been downloaded and decoded here. */
+    public boolean succeeded(String url) {
+        return url != null && decoded.contains(url);
+    }
+
     private static ImageLoader instance;
 
     private final LruCache<String, Bitmap> cache;
@@ -139,39 +151,67 @@ public final class ImageLoader {
         });
     }
 
+    /** Every download is logged: which address, what came back, and why it failed. */
+    private static String host(String url) {
+        String host = BlockList.hostOf(url);
+        return host == null ? String.valueOf(url) : host;
+    }
+
+    /**
+     * One HTTP request per image. The old code opened the same address twice (once
+     * for the size, once for the pixels), and a CDN that refuses the second request
+     * turned a good picture into a silent failure.
+     */
     private Bitmap download(String url) {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(url).openConnection();
             connection.setConnectTimeout(12000);
             connection.setReadTimeout(12000);
-            connection.setRequestProperty("User-Agent", "NabdTech/1.4 (Android)");
-            connection.connect();
-            InputStream stream = connection.getInputStream();
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("User-Agent", MOBILE_UA);
+            connection.setRequestProperty("Accept", "image/*,*/*;q=0.8");
+            connection.setRequestProperty("Accept-Language", "ar,en;q=0.8");
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 400) {
+                ThumbLog.add("download http " + code + " " + host(url));
+                return null;
+            }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            java.io.InputStream stream = connection.getInputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            try {
+                while ((read = stream.read(buffer)) > 0) {
+                    out.write(buffer, 0, read);
+                    if (out.size() > 6 * 1024 * 1024) {
+                        break;
+                    }
+                }
+            } finally {
+                stream.close();
+            }
+            byte[] bytes = out.toByteArray();
             BitmapFactory.Options bounds = new BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeStream(stream, null, bounds);
-            stream.close();
-            connection.disconnect();
-
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
             int sample = 1;
-            int target = 220;
             int largest = Math.max(bounds.outWidth, bounds.outHeight);
-            while (largest / sample > target * 2) {
+            while (largest / sample > 440) {
                 sample *= 2;
             }
-
-            connection = (HttpURLConnection) new URL(url).openConnection();
-            connection.setConnectTimeout(12000);
-            connection.setReadTimeout(12000);
-            connection.setRequestProperty("User-Agent", "NabdTech/1.4 (Android)");
-            InputStream second = connection.getInputStream();
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inSampleSize = sample;
-            Bitmap bitmap = BitmapFactory.decodeStream(second, null, options);
-            second.close();
+            Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+            if (bitmap == null) {
+                ThumbLog.add("decode failed " + bytes.length + "B " + host(url));
+                return null;
+            }
+            decoded.add(url);
+            ThumbLog.add("download " + code + " " + bitmap.getWidth() + "x" + bitmap.getHeight() + " " + host(url));
             return bitmap;
         } catch (Exception e) {
+            ThumbLog.add("download failed " + e.getClass().getSimpleName() + " " + host(url));
             return null;
         } finally {
             if (connection != null) {

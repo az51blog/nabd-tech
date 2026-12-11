@@ -32,5 +32,8 @@
     <string name="adblock_fallback">الصفحة مش بتفتح مع الحجب، فتحتها من غير حجب.</string>
     <string name="open_in_browser">افتحها في المتصفح</string>
     <string name="thumbs_debug">تشخيص الصور</string>
+    <string name="diagnostics_title">تشخيص الصور</string>
+    <string name="diagnostics_open">افتح</string>
+    <string name="diagnostics_note">آخر ٦٠ محاولة: أي خبر اتحوّل لرابط الموقع، الصورة اللي اتاختارت، ونتيجة تنزيلها. مفيد لو صورة فضلت لوجو.</string>
     <string name="sources_note">كل المصادر عربية. اقفل أي مصدر مش عايزه، والتغيير يظهر مع أول تحديث.</string>
 </resources>

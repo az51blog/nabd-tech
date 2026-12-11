@@ -55,6 +55,22 @@ public class SettingsActivity extends Activity {
         findViewById(R.id.digest_time_row).setOnClickListener(v -> pickTime());
 
         buildSourceSwitches();
+
+        findViewById(R.id.diagnostics_row).setOnClickListener(v -> showDiagnostics());
+    }
+
+    private void showDiagnostics() {
+        java.util.List<String> lines = LinkResolver.debugLog();
+        String text = lines.isEmpty() ? "لا يوجد سجل بعد" : android.text.TextUtils.join("\n", lines);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.thumbs_debug)
+                .setMessage(text)
+                .setPositiveButton(R.string.back, null)
+                .setNeutralButton("مسح كاش الصور", (dialog, which) -> {
+                    LinkResolver.get(this).clearCache();
+                    android.widget.Toast.makeText(this, "تم مسح كاش الصور", android.widget.Toast.LENGTH_SHORT).show();
+                })
+                .show();
     }
 
     private void updateDigestLabel() {

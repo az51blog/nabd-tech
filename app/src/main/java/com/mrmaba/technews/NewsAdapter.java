@@ -38,6 +38,7 @@ public class NewsAdapter extends BaseAdapter {
     private final List<NewsItem> items = new ArrayList<>();
     private final Set<String> saved = new HashSet<>();
     private final Map<String, WeakReference<ImageView>> bound = new ConcurrentHashMap<>();
+    private boolean repaintPosted;
 
     public NewsAdapter(Context context, OnSaveToggle saveToggle, OnItemOpen openListener) {
         this.inflater = LayoutInflater.from(context);
@@ -117,6 +118,33 @@ public class NewsAdapter extends BaseAdapter {
         return view;
     }
 
+    /** The image this row would use right now, or null when it has none yet. */
+    public String imageFor(NewsItem item) {
+        if (item == null) {
+            return null;
+        }
+        if (item.imageUrl != null && !item.imageUrl.isEmpty()) {
+            return item.imageUrl;
+        }
+        String[] known = resolver.cached(item.link);
+        if (known != null && known[1] != null && !known[1].isEmpty()) {
+            return known[1];
+        }
+        return null;
+    }
+
+    /** A late picture has to reach the row even if its view was rebound meanwhile. */
+    private void repaintSoon() {
+        if (repaintPosted) {
+            return;
+        }
+        repaintPosted = true;
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            repaintPosted = false;
+            notifyDataSetChanged();
+        }, 350);
+    }
+
     private void bindThumb(final NewsItem item, final ImageView thumb) {
         final String link = item.link;
         final Object token = link == null ? item.title : link;
@@ -135,6 +163,7 @@ public class NewsAdapter extends BaseAdapter {
                     if (view != null && imageUrl != null && !imageUrl.isEmpty()) {
                         ImageLoader.get().loadChain(chain(imageUrl, item.outletHost), view, resolvedLink);
                     }
+                    repaintSoon();
                 });
             }
         }
@@ -146,10 +175,10 @@ public class NewsAdapter extends BaseAdapter {
      */
     private static String[] chain(String image, String outletHost) {
         if (image != null && !image.isEmpty()) {
-            if (outletHost == null || outletHost.isEmpty()) {
-                return new String[]{image};
-            }
-            return new String[]{image, logoUrl(outletHost)};
+            // A real picture is never swapped for a logo in the same request: if it
+            // fails, the row keeps its placeholder, the counter shows it, and the
+            // next refresh tries again.
+            return new String[]{image};
         }
         if (outletHost != null && !outletHost.isEmpty()) {
             return new String[]{logoUrl(outletHost)};

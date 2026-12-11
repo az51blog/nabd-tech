@@ -3,10 +3,27 @@
     <string name="app_name">نبض التقنية</string>
     <string name="refresh">تحديث</string>
     <string name="empty">لا توجد أخبار بعد.\nاسحب لأسفل للتحديث.</string>
+    <string name="search_empty">مفيش نتائج للبحث ده.</string>
     <string name="offline_cached">بتعرض آخر تحديث محفوظ</string>
     <string name="updated_now">تم التحديث</string>
     <string name="loading">بيحمّل…</string>
     <string name="error_prefix">تعذر التحديث: </string>
     <string name="open_failed">مش قادر يفتح الخبر</string>
     <string name="sources_label">%1$d مصدر</string>
+    <string name="search_hint">ابحث في الأخبار</string>
+    <string name="settings">الإعدادات</string>
+    <string name="back">رجوع</string>
+    <string name="saved_title">محفوظ للقراءة</string>
+    <string name="saved_empty">لسه مفيش أخبار محفوظة.\nاضغط علامة الحفظ جنب أي خبر.</string>
+    <string name="save_story">حفظ الخبر</string>
+    <string name="saved_toast">تم الحفظ</string>
+    <string name="removed_toast">تم الحذف من المحفوظ</string>
+    <string name="permission_denied">الإشعارات مقفولة من إعدادات النظام، فمش هتوصلك تنبيهات.</string>
+    <string name="section_notifications">الإشعارات</string>
+    <string name="notify_new">تنبيه لما ينزل خبر جديد</string>
+    <string name="digest_enabled">ملخص الصباح (أهم ٥ أخبار)</string>
+    <string name="digest_time">وقت الملخص</string>
+    <string name="digest_note">التنبيهات بتشتغل في الخلفية كل ساعتين، والملخص مرة واحدة في اليوم في الوقت اللي تختاره.</string>
+    <string name="section_sources">المصادر</string>
+    <string name="sources_note">كل المصادر عربية. اقفل أي مصدر مش عايزه، والتغيير يظهر مع أول تحديث.</string>
 </resources>

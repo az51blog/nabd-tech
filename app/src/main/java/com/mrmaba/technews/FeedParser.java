@@ -30,13 +30,14 @@ public final class FeedParser {
         if (xml == null || xml.isEmpty()) {
             return out;
         }
+        xml = sanitize(xml);
         try {
             XmlPullParser parser = Xml.newPullParser();
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false);
             parser.setInput(new StringReader(xml));
 
             boolean inItem = false;
-            String title = null, link = null, date = null, image = null, summary = null;
+            String title = null, link = null, date = null, image = null, summary = null, itemSource = null;
             String tag = null;
             int event = parser.getEventType();
             while (event != XmlPullParser.END_DOCUMENT) {
@@ -51,6 +52,7 @@ public final class FeedParser {
                             date = null;
                             image = null;
                             summary = null;
+                            itemSource = null;
                         } else if (inItem) {
                             if (local.equalsIgnoreCase("link") && link == null) {
                                 String href = parser.getAttributeValue(null, "href");
@@ -84,6 +86,8 @@ public final class FeedParser {
                                         || tag.equalsIgnoreCase("updated") || tag.equalsIgnoreCase("date"))
                                         && date == null) {
                                     date = trimmed;
+                                } else if (tag.equalsIgnoreCase("source") && itemSource == null) {
+                                    itemSource = trimmed;
                                 } else if ((tag.equalsIgnoreCase("description") || tag.equalsIgnoreCase("summary")
                                         || tag.equalsIgnoreCase("content")) && summary == null) {
                                     summary = trimmed;
@@ -98,7 +102,9 @@ public final class FeedParser {
                                 if (img == null) {
                                     img = firstImage(summary);
                                 }
-                                out.add(new NewsItem(clean(title), link.trim(), source.name,
+                                String outlet = (source.usesItemSource && itemSource != null && !itemSource.isEmpty())
+                                        ? clean(itemSource) : source.name;
+                                out.add(new NewsItem(clean(title), link.trim(), outlet,
                                         parseDate(date), img));
                             }
                             inItem = false;
@@ -114,6 +120,49 @@ public final class FeedParser {
             // A broken feed should never take the whole refresh down.
         }
         return out;
+    }
+
+    /**
+     * Feed XML in the wild carries stray control characters and HTML entities that
+     * make a strict parser give up, which would silently drop a whole source.
+     */
+    static String sanitize(String text) {
+        if (text.startsWith("\uFEFF")) {
+            text = text.substring(1);
+        }
+        StringBuilder sb = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\t' || c == '\n' || c == '\r' || (c >= 0x20 && c <= 0xD7FF) || c >= 0xE000) {
+                sb.append(c);
+            }
+        }
+        String clean = sb.toString()
+                .replace("&nbsp;", " ")
+                .replace("&mdash;", "\u2014")
+                .replace("&ndash;", "\u2013")
+                .replace("&hellip;", "\u2026")
+                .replace("&quot;", "\"")
+                .replace("&apos;", "'")
+                .replace("&laquo;", "\u00AB")
+                .replace("&raquo;", "\u00BB")
+                .replace("&rsquo;", "\u2019")
+                .replace("&lsquo;", "\u2018")
+                .replace("&ldquo;", "\u201C")
+                .replace("&rdquo;", "\u201D")
+                .replace("&bull;", "\u2022")
+                .replace("&copy;", "\u00A9")
+                .replace("&reg;", "\u00AE")
+                .replace("&trade;", "\u2122")
+                .replace("&thinsp;", " ")
+                .replace("&ensp;", " ")
+                .replace("&emsp;", " ")
+                .replace("&middot;", "\u00B7")
+                .replace("&zwnj;", "")
+                .replace("&zwj;", "")
+                .replace("&rlm;", "")
+                .replace("&lrm;", "");
+        return clean.replaceAll("&(?!(?:[a-zA-Z]+|#\\d+|#x[0-9a-fA-F]+);)", "&amp;");
     }
 
     private static boolean looksLikeImage(String url) {

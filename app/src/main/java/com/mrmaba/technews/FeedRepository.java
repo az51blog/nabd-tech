@@ -27,92 +27,100 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 
-/** Fetches all feeds in parallel, merges them newest first and keeps the last result on disk. */
+/**
+ * Fetches the enabled Arabic feeds in parallel, merges them newest first and keeps
+ * the last result on disk so the app opens with content offline.
+ */
 public final class FeedRepository {
 
     public interface Callback {
         void onLoaded(List<NewsItem> items, boolean fromCache, int sourcesOk, String error);
     }
 
-    private static final int MAX_ITEMS = 120;
+    private static final int MAX_ITEMS = 150;
     private static final int PER_FEED_TIMEOUT_MS = 15000;
 
     private final File cacheFile;
+    private final Prefs prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService orchestration = Executors.newSingleThreadExecutor();
 
     public FeedRepository(Context context) {
-        this.cacheFile = new File(context.getFilesDir(), "news_cache.json");
+        Context app = context.getApplicationContext();
+        this.cacheFile = new File(app.getFilesDir(), "news_cache.json");
+        this.prefs = new Prefs(app);
     }
 
     public void loadCached(final Callback callback) {
-        orchestration.execute(new Runnable() {
-            @Override
-            public void run() {
-                final List<NewsItem> cached = readCache();
-                main.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (!cached.isEmpty()) {
-                            callback.onLoaded(cached, true, 0, null);
-                        }
-                    }
-                });
-            }
+        orchestration.execute(() -> {
+            final List<NewsItem> cached = readCache();
+            main.post(() -> {
+                if (!cached.isEmpty()) {
+                    callback.onLoaded(cached, true, 0, null);
+                }
+            });
         });
     }
 
     public void refresh(final Callback callback) {
-        orchestration.execute(new Runnable() {
-            @Override
-            public void run() {
-                ExecutorService workers = Executors.newFixedThreadPool(5);
-                List<Callable<List<NewsItem>>> tasks = new ArrayList<>();
-                for (final FeedSource source : FeedSource.ALL) {
-                    tasks.add(new Callable<List<NewsItem>>() {
-                        @Override
-                        public List<NewsItem> call() {
-                            return fetchFeed(source);
-                        }
-                    });
-                }
+        orchestration.execute(() -> {
+            final List<NewsItem> items = refreshBlocking();
+            final int ok = countReachable();
+            main.post(() -> callback.onLoaded(items, false, ok,
+                    items.isEmpty() ? "no feed could be reached" : null));
+        });
+    }
 
-                List<NewsItem> merged = new ArrayList<>();
-                int sourcesOk = 0;
+    /** Synchronous fetch, used by the UI thread wrapper and by the background workers. */
+    public List<NewsItem> refreshBlocking() {
+        List<FeedSource> enabled = new ArrayList<>();
+        for (FeedSource source : FeedSource.ALL) {
+            if (prefs.isSourceEnabled(source.url)) {
+                enabled.add(source);
+            }
+        }
+        if (enabled.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        ExecutorService workers = Executors.newFixedThreadPool(Math.min(5, enabled.size()));
+        List<Callable<List<NewsItem>>> tasks = new ArrayList<>();
+        for (final FeedSource source : enabled) {
+            tasks.add(() -> fetchFeed(source));
+        }
+        List<NewsItem> merged = new ArrayList<>();
+        try {
+            List<Future<List<NewsItem>>> results = workers.invokeAll(tasks, 45, TimeUnit.SECONDS);
+            for (Future<List<NewsItem>> future : results) {
                 try {
-                    List<Future<List<NewsItem>>> results =
-                            workers.invokeAll(tasks, 45, TimeUnit.SECONDS);
-                    for (Future<List<NewsItem>> future : results) {
-                        try {
-                            List<NewsItem> items = future.get();
-                            if (items != null && !items.isEmpty()) {
-                                merged.addAll(items);
-                                sourcesOk++;
-                            }
-                        } catch (Exception ignored) {
-                            // skip this feed
-                        }
+                    List<NewsItem> items = future.get();
+                    if (items != null && !items.isEmpty()) {
+                        merged.addAll(items);
                     }
                 } catch (Exception ignored) {
-                    // fall through with whatever arrived
+                    // skip this feed
                 }
-                workers.shutdownNow();
-
-                merged = dedupeAndSort(merged);
-                if (!merged.isEmpty()) {
-                    writeCache(merged);
-                }
-                final List<NewsItem> result = merged;
-                final int ok = sourcesOk;
-                main.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        callback.onLoaded(result, false, ok,
-                                result.isEmpty() ? "no feed could be reached" : null);
-                    }
-                });
             }
-        });
+        } catch (Exception ignored) {
+            // fall through with whatever arrived
+        }
+        workers.shutdownNow();
+
+        merged = dedupeAndSort(merged);
+        if (!merged.isEmpty()) {
+            writeCache(merged);
+        }
+        return merged;
+    }
+
+    private int countReachable() {
+        int ok = 0;
+        for (FeedSource source : FeedSource.ALL) {
+            if (prefs.isSourceEnabled(source.url) && !fetchFeed(source).isEmpty()) {
+                ok++;
+            }
+        }
+        return ok;
     }
 
     private List<NewsItem> dedupeAndSort(List<NewsItem> items) {
@@ -143,7 +151,7 @@ public final class FeedRepository {
             connection = (HttpURLConnection) url.openConnection();
             connection.setConnectTimeout(PER_FEED_TIMEOUT_MS);
             connection.setReadTimeout(PER_FEED_TIMEOUT_MS);
-            connection.setRequestProperty("User-Agent", "NabdTech/1.0 (Android)");
+            connection.setRequestProperty("User-Agent", "NabdTech/1.1 (Android)");
             connection.setRequestProperty("Accept-Encoding", "gzip");
             connection.setInstanceFollowRedirects(true);
             int code = connection.getResponseCode();

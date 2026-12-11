@@ -10,8 +10,8 @@ android {
         applicationId = "com.mrmaba.technews"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     buildTypes {
@@ -36,4 +36,6 @@ android {
 
 dependencies {
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+    implementation("androidx.core:core:1.13.1")
+    implementation("androidx.work:work-runtime:2.9.1")
 }

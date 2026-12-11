@@ -65,6 +65,8 @@ public final class LinkResolver {
     /** link -> {publisherUrl, imageUrl, timestamp} */
     private final Map<String, String[]> cache = new ConcurrentHashMap<>();
     private final Map<String, Long> failedAt = new ConcurrentHashMap<>();
+    /** The last picture each outlet declared, so a repeated one is recognised as a default. */
+    private final Map<String, String> declaredByHost = new ConcurrentHashMap<>();
     private final Map<String, Boolean> inFlight = new ConcurrentHashMap<>();
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -178,11 +180,36 @@ public final class LinkResolver {
                 GoogleNewsResolver.Page page = GoogleNewsResolver.fetchPage(publisher, MAX_PAGE_BYTES);
                 if (page.body != null) {
                     PageImage.Result found = PageImage.find(page.body, publisher);
+                    String host = hostOf(publisher);
                     if (found.url != null) {
-                        image = found.url;
-                        source = found.source;
+                        String previous = declaredByHost.get(host);
+                        boolean repeated = previous != null && previous.equals(found.url);
+                        boolean named = PageImage.isLikelyDefault(found.url);
+                        if (repeated || named) {
+                            // The same picture for a second story from one outlet is the
+                            // outlet's default artwork, not a photo of this story.
+                            note("default image rejected (" + (repeated ? "repeat" : "name") + "): " + host);
+                            declaredByHost.put(host, found.url);
+                            PageImage.Result body = PageImage.largestImage(page.body, publisher, true);
+                            if (body.url != null && !body.url.equals(found.url)) {
+                                image = body.url;
+                                source = "article-image";
+                            } else {
+                                PageImage.Result anywhere = PageImage.largestImage(page.body, publisher, false);
+                                if (anywhere.url != null && !anywhere.url.equals(found.url)) {
+                                    image = anywhere.url;
+                                    source = "page-image";
+                                } else {
+                                    note("no story photo behind the default: " + host);
+                                }
+                            }
+                        } else {
+                            declaredByHost.put(host, found.url);
+                            image = found.url;
+                            source = found.source;
+                        }
                     } else {
-                        note("no image (" + found.source + "): " + hostOf(publisher));
+                        note("no image (" + found.source + "): " + host);
                     }
                 } else {
                     note("publisher http " + page.code + ": " + hostOf(publisher));

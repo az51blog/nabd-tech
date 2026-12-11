@@ -151,6 +151,26 @@ public final class PageImage {
      * The biggest image in the article body (or anywhere, as a last try), measured by
      * declared size where the page gives one.
      */
+    public static Result largestImage(String html, String pageUrl, boolean articleOnly) {
+        return largestIn(html, pageUrl, articleOnly);
+    }
+
+    /** Names that publishers give the picture they put on everything. */
+    public static boolean isLikelyDefault(String url) {
+        if (url == null) {
+            return true;
+        }
+        String lower = url.toLowerCase(Locale.ROOT);
+        String[] words = {"logo", "default", "share", "brand", "og-default", "fallback", "site-image",
+                "site_image", "placeholder", "banner-default", "social-default"};
+        for (String word : words) {
+            if (lower.contains(word)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static Result largestIn(String html, String pageUrl, boolean articleOnly) {
         String scope = html;
         if (articleOnly) {

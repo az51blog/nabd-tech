@@ -24,18 +24,21 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Turns a headline link into the publisher's own address plus a preview image.
+ * Turns a headline link into the publisher's own address plus a picture of the story.
  *
- * Google News hides the publisher behind a scripted redirect, so the link is
- * resolved through Google's own handover endpoint first, then the publisher page is
- * read once for its og:image. Both results are cached on disk, so each link is
- * resolved once and never again.
+ * Order of work for an aggregated headline:
+ * 1. fetch Google's own page for the link, which carries both the signing parameters
+ *    for the publisher handover and a cached thumbnail of the story's photo;
+ * 2. hand the link over to the publisher and read that page for its og:image, JSON-LD
+ *    image or the largest picture in the article body;
+ * 3. if the handover fails, keep Google's thumbnail of the same story, which is a
+ *    picture of the story and not the outlet's logo.
  *
- * Everything here is plain HTTP: the blocklist and the article reader never see
- * these requests, so no substitution or blocking can touch a thumbnail.
+ * The outlet logo is only ever used when a story genuinely has no picture.
  *
- * Nothing blocks the list. A row asks, keeps its placeholder, and gets its picture
- * when it arrives. Every failure is recorded with its reason for the debug screen.
+ * Everything here is plain HTTP: the blocklist and the article reader never see these
+ * requests. Nothing blocks the list: a row asks, keeps its placeholder, and gets its
+ * picture when it arrives. Every attempt is logged for the debug screen.
  */
 public final class LinkResolver {
 
@@ -44,18 +47,23 @@ public final class LinkResolver {
     }
 
     private static final String TAG = "NabdThumbs";
+    private static final String CACHE_FILE = "link_cache3.json";
     private static final int MAX_CACHE_ENTRIES = 600;
-    private static final int MAX_PAGE_BYTES = 400 * 1024;
-    /** Each refresh resolves at most this many links. */
+    private static final int MAX_PAGE_BYTES = 500 * 1024;
+    /** Google's own article page is about 640KB and the handover parameters sit deep in it. */
+    private static final int GOOGLE_PAGE_BYTES = 1600 * 1024;
     private static final int PER_REFRESH_BUDGET = 40;
-    /** A link that failed is not tried again for this long. */
-    private static final long FAILURE_BACKOFF_MS = 10L * 60 * 1000;
+    /** A link that produced nothing at all is retried after this long. */
+    private static final long FAILURE_BACKOFF_MS = 5L * 60 * 1000;
+    /** A story whose publisher was found but that had no picture is re-checked after this. */
+    private static final long IMAGE_RETRY_MS = 2L * 60 * 1000;
     private static final int MAX_LOG_LINES = 40;
 
     private static LinkResolver instance;
     private static final LinkedList<String> DEBUG_LOG = new LinkedList<>();
 
     private final File cacheFile;
+    /** link -> {publisherUrl, imageUrl, timestamp} */
     private final Map<String, String[]> cache = new ConcurrentHashMap<>();
     private final Map<String, Long> failedAt = new ConcurrentHashMap<>();
     private final Map<String, Boolean> inFlight = new ConcurrentHashMap<>();
@@ -64,7 +72,7 @@ public final class LinkResolver {
     private int budget = PER_REFRESH_BUDGET;
 
     private LinkResolver(Context context) {
-        this.cacheFile = new File(context.getApplicationContext().getFilesDir(), "link_cache.json");
+        this.cacheFile = new File(context.getApplicationContext().getFilesDir(), CACHE_FILE);
         loadCache();
         note("cache loaded: " + cache.size() + " links");
     }
@@ -95,12 +103,11 @@ public final class LinkResolver {
         }
     }
 
-    /** Called on every refresh so a long session cannot keep resolving in the background. */
     public void startRefresh() {
         budget = PER_REFRESH_BUDGET;
     }
 
-    /** {resolvedUrl, imageUrl} or null when this link has never been resolved. */
+    /** {resolvedUrl, imageUrl, timestamp} or null when this link has never been seen. */
     public String[] cached(String link) {
         return link == null ? null : cache.get(link);
     }
@@ -110,18 +117,19 @@ public final class LinkResolver {
             return;
         }
         String[] known = cache.get(link);
-        if (known != null) {
+        if (known != null && known[1] != null && !known[1].isEmpty()) {
             callback.onResolved(link, known[0], known[1]);
             return;
         }
-        if (inFlight.containsKey(link)) {
+        if (known != null && System.currentTimeMillis() - stamp(known) < IMAGE_RETRY_MS) {
+            // A recent look found no picture; leave the logo in place for now.
+            return;
+        }
+        if (inFlight.containsKey(link) || budget <= 0) {
             return;
         }
         Long failed = failedAt.get(link);
         if (failed != null && System.currentTimeMillis() - failed < FAILURE_BACKOFF_MS) {
-            return;
-        }
-        if (budget <= 0) {
             return;
         }
         budget--;
@@ -129,7 +137,7 @@ public final class LinkResolver {
         pool.execute(new Runnable() {
             @Override
             public void run() {
-                final String[] result = resolve(link);
+                final String[] result = resolve(link, known);
                 inFlight.remove(link);
                 if (result == null) {
                     failedAt.put(link, System.currentTimeMillis());
@@ -147,32 +155,70 @@ public final class LinkResolver {
         });
     }
 
-    private String[] resolve(String link) {
-        String pageUrl = link;
-        String resolvedUrl = link;
-        if (GoogleNewsResolver.looksLikeGoogleNews(link)) {
-            GoogleNewsResolver.Result handover = GoogleNewsResolver.resolve(link);
-            if (handover.url == null) {
-                note("resolve failed (" + handover.reason + "): " + shorten(link));
-                return null;
-            }
-            resolvedUrl = handover.url;
-            pageUrl = handover.url;
-            note("resolved (" + handover.reason + "): " + hostOf(resolvedUrl));
-        }
+    private String[] resolve(String link, String[] known) {
+        String publisher = known != null && known[0] != null && !known[0].isEmpty() ? known[0] : link;
         String image = null;
-        String html = GoogleNewsResolver.fetch(pageUrl, MAX_PAGE_BYTES);
-        if (html == null) {
-            note("page fetch failed: " + hostOf(pageUrl));
-        } else {
-            image = PageImage.find(html, pageUrl);
-            if (image == null) {
-                note("no preview image on: " + hostOf(pageUrl));
+        String source = "none";
+
+        if (GoogleNewsResolver.looksLikeGoogleNews(link)) {
+            String googlePage = GoogleNewsResolver.fetch(link, GOOGLE_PAGE_BYTES);
+            if (googlePage != null) {
+                GoogleNewsResolver.Result handover = GoogleNewsResolver.resolveFromPage(
+                        googlePage, GoogleNewsResolver.articleId(link));
+                if (handover.url != null) {
+                    publisher = handover.url;
+                } else {
+                    note("handover failed (" + handover.reason + "): " + shorten(link));
+                }
             } else {
-                note("image ok: " + hostOf(image));
+                note("google page failed: " + shorten(link));
+            }
+            if (!publisher.equals(link)) {
+                GoogleNewsResolver.Page page = GoogleNewsResolver.fetchPage(publisher, MAX_PAGE_BYTES);
+                if (page.body != null) {
+                    PageImage.Result found = PageImage.find(page.body, publisher);
+                    if (found.url != null) {
+                        image = found.url;
+                        source = found.source;
+                    } else {
+                        note("no image (" + found.source + "): " + hostOf(publisher));
+                    }
+                } else {
+                    note("publisher http " + page.code + ": " + hostOf(publisher));
+                }
+            }
+        } else {
+            GoogleNewsResolver.Page page = GoogleNewsResolver.fetchPage(publisher, MAX_PAGE_BYTES);
+            if (page.body != null) {
+                PageImage.Result found = PageImage.find(page.body, publisher);
+                if (found.url != null) {
+                    image = found.url;
+                    source = found.source;
+                } else {
+                    note("no image (" + found.source + "): " + hostOf(publisher));
+                }
+            } else {
+                note("page http " + page.code + ": " + hostOf(publisher));
             }
         }
-        return new String[]{resolvedUrl, image};
+
+        note((image == null ? "NO IMAGE" : "image " + source + " " + hostOf(image))
+                + " | " + hostOf(link));
+        if (image == null && publisher.equals(link) && GoogleNewsResolver.looksLikeGoogleNews(link)) {
+            return null;
+        }
+        return new String[]{publisher, image == null ? "" : image, String.valueOf(System.currentTimeMillis())};
+    }
+
+    private static long stamp(String[] entry) {
+        if (entry.length < 3 || entry[2] == null) {
+            return 0L;
+        }
+        try {
+            return Long.parseLong(entry[2]);
+        } catch (Exception e) {
+            return 0L;
+        }
     }
 
     private static String hostOf(String url) {
@@ -184,7 +230,7 @@ public final class LinkResolver {
         if (url == null) {
             return "null";
         }
-        return url.length() > 70 ? url.substring(0, 70) + "..." : url;
+        return url.length() > 60 ? url.substring(0, 60) + "..." : url;
     }
 
     private void loadCache() {
@@ -211,7 +257,8 @@ public final class LinkResolver {
                 if (value == null) {
                     continue;
                 }
-                cache.put(key, new String[]{value.optString(0, ""), value.optString(1, "")});
+                cache.put(key, new String[]{value.optString(0, ""), value.optString(1, ""),
+                        value.optString(2, "0")});
             }
         } catch (Exception ignored) {
             cache.clear();
@@ -236,7 +283,10 @@ public final class LinkResolver {
             }
             JSONObject root = new JSONObject();
             for (Map.Entry<String, String[]> entry : trimmed.entrySet()) {
-                root.put(entry.getKey(), new JSONArray().put(entry.getValue()[0]).put(entry.getValue()[1]));
+                root.put(entry.getKey(), new JSONArray()
+                        .put(entry.getValue()[0])
+                        .put(entry.getValue()[1])
+                        .put(entry.getValue()[2]));
             }
             FileOutputStream out = new FileOutputStream(cacheFile);
             try {

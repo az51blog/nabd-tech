@@ -104,62 +104,90 @@ public final class GoogleNewsResolver {
         if (id == null) {
             return new Result(null, "not-a-google-link");
         }
-        String[] pages = new String[]{
-                link,
-                "https://news.google.com/articles/" + id
-        };
-        String lastReason = "no-params";
-        for (String page : pages) {
-            String html = fetch(page, 1500000);
-            if (html == null) {
-                lastReason = "page-failed";
-                continue;
-            }
-            Matcher sg = SG.matcher(html);
-            Matcher ts = TS.matcher(html);
-            if (!sg.find() || !ts.find()) {
-                lastReason = "no-signing-params";
-                continue;
-            }
-            String body = buildBody(id, Long.parseLong(ts.group(1)), sg.group(1));
-            String response = post("https://news.google.com/_/DotsSplashUi/data/batchexecute", body);
-            if (response == null) {
-                lastReason = "handover-failed";
-                continue;
-            }
-            Matcher result = RESULT.matcher(response);
-            if (result.find()) {
-                return new Result(result.group(1), "ok");
-            }
-            Matcher any = ANY_URL.matcher(response);
-            while (any.find()) {
-                String url = any.group(1);
-                if (!url.contains("google.com") && !url.contains("gstatic.com")) {
-                    return new Result(url, "ok-loose");
-                }
-            }
-            lastReason = "no-url-in-response";
+        String html = fetch(link, 1500000);
+        if (html == null) {
+            return new Result(null, "page-failed");
         }
-        return new Result(null, lastReason);
+        Result first = resolveFromPage(html, id);
+        if (first.url != null) {
+            return first;
+        }
+        String alternate = fetch("https://news.google.com/articles/" + id, 1500000);
+        if (alternate != null) {
+            Result second = resolveFromPage(alternate, id);
+            if (second.url != null) {
+                return second;
+            }
+        }
+        return first;
+    }
+
+    /** The handover, using a page that was already fetched. */
+    public static Result resolveFromPage(String html, String id) {
+        if (html == null || id == null) {
+            return new Result(null, "no-page");
+        }
+        Matcher sg = SG.matcher(html);
+        Matcher ts = TS.matcher(html);
+        if (!sg.find() || !ts.find()) {
+            return new Result(null, "no-signing-params");
+        }
+        String body = buildBody(id, Long.parseLong(ts.group(1)), sg.group(1));
+        String response = post("https://news.google.com/_/DotsSplashUi/data/batchexecute", body);
+        if (response == null) {
+            return new Result(null, "handover-failed");
+        }
+        Matcher result = RESULT.matcher(response);
+        if (result.find()) {
+            return new Result(result.group(1), "ok");
+        }
+        Matcher any = ANY_URL.matcher(response);
+        while (any.find()) {
+            String url = any.group(1);
+            if (!url.contains("google.com") && !url.contains("gstatic.com")) {
+                return new Result(url, "ok-loose");
+            }
+        }
+        return new Result(null, "no-url-in-response");
+    }
+
+    /** A fetched page with the status code, so a block is logged as a block. */
+    public static final class Page {
+        public final int code;
+        public final String body;
+
+        Page(int code, String body) {
+            this.code = code;
+            this.body = body;
+        }
     }
 
     public static String fetch(String url, int limit) {
+        return fetchPage(url, limit).body;
+    }
+
+    /** Two attempts: a transient failure is retried once after a short pause. */
+    public static Page fetchPage(String url, int limit) {
+        Page last = new Page(0, null);
         for (int attempt = 0; attempt < 2; attempt++) {
-            String body = fetchOnce(url, limit);
-            if (body != null) {
-                return body;
+            last = fetchOnce(url, limit);
+            if (last.body != null) {
+                return last;
+            }
+            if (last.code == 401 || last.code == 403 || last.code == 404 || last.code == 429) {
+                return last;
             }
             try {
                 Thread.sleep(700);
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
-                return null;
+                return last;
             }
         }
-        return null;
+        return last;
     }
 
-    private static String fetchOnce(String url, int limit) {
+    private static Page fetchOnce(String url, int limit) {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) new URL(url).openConnection();
@@ -172,11 +200,11 @@ public final class GoogleNewsResolver {
             connection.setRequestProperty("Accept-Encoding", "gzip");
             int code = connection.getResponseCode();
             if (code < 200 || code >= 400) {
-                return null;
+                return new Page(code, null);
             }
-            return read(connection, limit);
+            return new Page(code, read(connection, limit));
         } catch (Exception e) {
-            return null;
+            return new Page(0, null);
         } finally {
             if (connection != null) {
                 connection.disconnect();

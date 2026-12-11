@@ -11,6 +11,8 @@ public class NewsItem {
     public final String hint;
     /** True when the story came from a Google News aggregator rather than a direct outlet feed. */
     public final boolean aggregated;
+    /** The outlet's own domain, used for the logo fallback when no picture is found. */
+    public String outletHost;
 
     public NewsItem(String title, String link, String source, long publishedAt, String imageUrl) {
         this(title, link, source, publishedAt, imageUrl, "all", false);

@@ -38,6 +38,7 @@ public final class FeedParser {
 
             boolean inItem = false;
             String title = null, link = null, date = null, image = null, summary = null, itemSource = null;
+            String itemSourceUrl = null;
             String tag = null;
             int event = parser.getEventType();
             while (event != XmlPullParser.END_DOCUMENT) {
@@ -53,7 +54,14 @@ public final class FeedParser {
                             image = null;
                             summary = null;
                             itemSource = null;
+                            itemSourceUrl = null;
                         } else if (inItem) {
+                            if (local.equalsIgnoreCase("source") && itemSourceUrl == null) {
+                                String declared = parser.getAttributeValue(null, "url");
+                                if (declared != null && declared.startsWith("http")) {
+                                    itemSourceUrl = declared;
+                                }
+                            }
                             if (local.equalsIgnoreCase("link") && link == null) {
                                 String href = parser.getAttributeValue(null, "href");
                                 if (href != null) {
@@ -107,8 +115,12 @@ public final class FeedParser {
                                 // An aggregator's own topic is not a category: its items are
                                 // classified from the words in the headline only.
                                 String hint = source.usesItemSource ? "all" : source.hint;
-                                out.add(new NewsItem(clean(title), link.trim(), outlet,
-                                        parseDate(date), img, hint, source.usesItemSource));
+                                NewsItem item = new NewsItem(clean(title), link.trim(), outlet,
+                                        parseDate(date), img, hint, source.usesItemSource);
+                                item.outletHost = BlockList.hostOf(
+                                        source.usesItemSource && itemSourceUrl != null
+                                                ? itemSourceUrl : source.url);
+                                out.add(item);
                             }
                             inItem = false;
                         }

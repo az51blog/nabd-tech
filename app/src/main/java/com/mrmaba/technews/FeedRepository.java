@@ -225,7 +225,7 @@ public final class FeedRepository {
                 if (object == null) {
                     continue;
                 }
-                items.add(new NewsItem(
+                NewsItem item = new NewsItem(
                         object.optString("t"),
                         object.optString("l"),
                         object.optString("s"),
@@ -233,7 +233,9 @@ public final class FeedRepository {
                         object.optString("i", null),
                         object.optString("h", "all"),
                         object.optBoolean("a", false)
-                ));
+                );
+                item.outletHost = object.optString("o", null);
+                items.add(item);
             }
         } catch (Exception ignored) {
             items.clear();
@@ -260,6 +262,9 @@ public final class FeedRepository {
                 object.put("d", item.publishedAt);
                 object.put("h", item.hint);
                 object.put("a", item.aggregated);
+                if (item.outletHost != null) {
+                    object.put("o", item.outletHost);
+                }
                 if (item.imageUrl != null) {
                     object.put("i", item.imageUrl);
                 }

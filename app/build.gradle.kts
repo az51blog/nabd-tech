@@ -10,8 +10,8 @@ android {
         applicationId = "com.mrmaba.technews"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.0 build 1"
+        versionCode = 6
+        versionName = "1.4.0 build 2"
     }
 
     buildTypes {

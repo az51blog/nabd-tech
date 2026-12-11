@@ -1,11 +1,9 @@
 package com.mrmaba.technews;
 
 import android.content.Context;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -14,32 +12,30 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.zip.GZIPInputStream;
 
 /**
  * Turns a headline link into the publisher's own address plus a preview image.
  *
- * Google News hides the publisher behind a scripted redirect, so a plain fetch of
- * that link only ever returns Google's own page. The redirect is resolved through
- * the same endpoint Google's page uses, then the publisher page is read once for
- * its og:image. Both results are cached on disk, so each link is resolved once.
+ * Google News hides the publisher behind a scripted redirect, so the link is
+ * resolved through Google's own handover endpoint first, then the publisher page is
+ * read once for its og:image. Both results are cached on disk, so each link is
+ * resolved once and never again.
  *
- * Nothing here blocks the list: rows ask, keep their placeholder, and get the
- * image when it arrives.
+ * Everything here is plain HTTP: the blocklist and the article reader never see
+ * these requests, so no substitution or blocking can touch a thumbnail.
+ *
+ * Nothing blocks the list. A row asks, keeps its placeholder, and gets its picture
+ * when it arrives. Every failure is recorded with its reason for the debug screen.
  */
 public final class LinkResolver {
 
@@ -47,39 +43,30 @@ public final class LinkResolver {
         void onResolved(String link, String resolvedUrl, String imageUrl);
     }
 
-    private static final String UA = "Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 "
-            + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
-    private static final int CONNECT_TIMEOUT = 8000;
-    private static final int READ_TIMEOUT = 8000;
-    private static final int MAX_PAGE_BYTES = 260 * 1024;
-    private static final int MAX_CACHE_ENTRIES = 500;
-    /** Each refresh resolves at most this many links, so a big list never turns into a download. */
-    private static final int PER_REFRESH_BUDGET = 30;
-
-    private static final Pattern OG_IMAGE = Pattern.compile(
-            "<meta[^>]+(?:property|name)\\s*=\\s*[\"'](?:og:image(?::secure_url)?|twitter:image(?::src)?)[\"'][^>]*>",
-            Pattern.CASE_INSENSITIVE);
-    private static final Pattern CONTENT_ATTR = Pattern.compile(
-            "content\\s*=\\s*[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
-    private static final Pattern SG = Pattern.compile("data-n-a-sg=\"([^\"]+)\"");
-    private static final Pattern TS = Pattern.compile("data-n-a-ts=\"(\\d+)\"");
-    private static final Pattern GARTURL = Pattern.compile("garturlres\",\"(https?://[^\"]+)\"");
+    private static final String TAG = "NabdThumbs";
+    private static final int MAX_CACHE_ENTRIES = 600;
+    private static final int MAX_PAGE_BYTES = 400 * 1024;
+    /** Each refresh resolves at most this many links. */
+    private static final int PER_REFRESH_BUDGET = 40;
+    /** A link that failed is not tried again for this long. */
+    private static final long FAILURE_BACKOFF_MS = 10L * 60 * 1000;
+    private static final int MAX_LOG_LINES = 40;
 
     private static LinkResolver instance;
+    private static final LinkedList<String> DEBUG_LOG = new LinkedList<>();
 
     private final File cacheFile;
     private final Map<String, String[]> cache = new ConcurrentHashMap<>();
+    private final Map<String, Long> failedAt = new ConcurrentHashMap<>();
     private final Map<String, Boolean> inFlight = new ConcurrentHashMap<>();
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ConnectivityManager connectivity;
     private int budget = PER_REFRESH_BUDGET;
 
     private LinkResolver(Context context) {
-        Context app = context.getApplicationContext();
-        this.cacheFile = new File(app.getFilesDir(), "link_cache.json");
-        this.connectivity = (ConnectivityManager) app.getSystemService(Context.CONNECTIVITY_SERVICE);
+        this.cacheFile = new File(context.getApplicationContext().getFilesDir(), "link_cache.json");
         loadCache();
+        note("cache loaded: " + cache.size() + " links");
     }
 
     public static synchronized LinkResolver get(Context context) {
@@ -87,6 +74,25 @@ public final class LinkResolver {
             instance = new LinkResolver(context);
         }
         return instance;
+    }
+
+    /** Newest first, for the debug screen. */
+    public static List<String> debugLog() {
+        synchronized (DEBUG_LOG) {
+            return new ArrayList<>(DEBUG_LOG);
+        }
+    }
+
+    static void note(String line) {
+        String stamped = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new Date())
+                + "  " + line;
+        Log.d(TAG, stamped);
+        synchronized (DEBUG_LOG) {
+            DEBUG_LOG.addFirst(stamped);
+            while (DEBUG_LOG.size() > MAX_LOG_LINES) {
+                DEBUG_LOG.removeLast();
+            }
+        }
     }
 
     /** Called on every refresh so a long session cannot keep resolving in the background. */
@@ -111,8 +117,11 @@ public final class LinkResolver {
         if (inFlight.containsKey(link)) {
             return;
         }
-        // Reading the publisher page is a real download, so it waits for wifi.
-        if (!onWifiOrUnmetered() || budget <= 0) {
+        Long failed = failedAt.get(link);
+        if (failed != null && System.currentTimeMillis() - failed < FAILURE_BACKOFF_MS) {
+            return;
+        }
+        if (budget <= 0) {
             return;
         }
         budget--;
@@ -123,6 +132,7 @@ public final class LinkResolver {
                 final String[] result = resolve(link);
                 inFlight.remove(link);
                 if (result == null) {
+                    failedAt.put(link, System.currentTimeMillis());
                     return;
                 }
                 cache.put(link, result);
@@ -140,265 +150,41 @@ public final class LinkResolver {
     private String[] resolve(String link) {
         String pageUrl = link;
         String resolvedUrl = link;
-        if (isGoogleNews(link)) {
-            String direct = resolveGoogleNews(link);
-            if (direct == null) {
+        if (GoogleNewsResolver.looksLikeGoogleNews(link)) {
+            GoogleNewsResolver.Result handover = GoogleNewsResolver.resolve(link);
+            if (handover.url == null) {
+                note("resolve failed (" + handover.reason + "): " + shorten(link));
                 return null;
             }
-            resolvedUrl = direct;
-            pageUrl = direct;
+            resolvedUrl = handover.url;
+            pageUrl = handover.url;
+            note("resolved (" + handover.reason + "): " + hostOf(resolvedUrl));
         }
         String image = null;
-        String html = fetchText(pageUrl);
-        if (html != null) {
-            image = firstImage(html, pageUrl);
+        String html = GoogleNewsResolver.fetch(pageUrl, MAX_PAGE_BYTES);
+        if (html == null) {
+            note("page fetch failed: " + hostOf(pageUrl));
+        } else {
+            image = PageImage.find(html, pageUrl);
+            if (image == null) {
+                note("no preview image on: " + hostOf(pageUrl));
+            } else {
+                note("image ok: " + hostOf(image));
+            }
         }
         return new String[]{resolvedUrl, image};
     }
 
-    private static boolean isGoogleNews(String url) {
-        return url.contains("news.google.com/");
+    private static String hostOf(String url) {
+        String host = BlockList.hostOf(url);
+        return host == null ? shorten(url) : host;
     }
 
-    /**
-     * Two calls, the same ones Google's own article page makes: read the signing
-     * parameters off that page, then exchange them for the publisher address.
-     */
-    private String resolveGoogleNews(String link) {
-        int idx = link.indexOf("/articles/");
-        if (idx < 0) {
-            return null;
+    private static String shorten(String url) {
+        if (url == null) {
+            return "null";
         }
-        String id = link.substring(idx + "/articles/".length());
-        int cut = id.indexOf('?');
-        if (cut >= 0) {
-            id = id.substring(0, cut);
-        }
-        int slash = id.indexOf('/');
-        if (slash > 0) {
-            id = id.substring(0, slash);
-        }
-        if (id.isEmpty()) {
-            return null;
-        }
-        String page = fetchText("https://news.google.com/articles/" + id);
-        if (page == null) {
-            return null;
-        }
-        Matcher sg = SG.matcher(page);
-        Matcher ts = TS.matcher(page);
-        if (!sg.find() || !ts.find()) {
-            return null;
-        }
-        try {
-            JSONArray inner = new JSONArray();
-            inner.put("garturlreq");
-            JSONArray params = new JSONArray();
-            params.put("X");
-            params.put("X");
-            params.put(new JSONArray().put("X").put("X"));
-            params.put(JSONObject.NULL);
-            params.put(JSONObject.NULL);
-            params.put(1);
-            params.put(1);
-            params.put("EG:ar");
-            params.put(JSONObject.NULL);
-            params.put(1);
-            for (int i = 0; i < 6; i++) {
-                params.put(JSONObject.NULL);
-            }
-            params.put(0);
-            params.put(1);
-            inner.put(params);
-            inner.put("X");
-            inner.put("X");
-            inner.put(1);
-            inner.put(new JSONArray().put(1).put(1).put(1));
-            inner.put(1);
-            inner.put(1);
-            inner.put(JSONObject.NULL);
-            inner.put(0);
-            inner.put(0);
-            inner.put(JSONObject.NULL);
-            inner.put(0);
-            inner.put(id);
-            inner.put(Long.parseLong(ts.group(1)));
-            inner.put(sg.group(1));
-
-            JSONArray call = new JSONArray().put("Fbv4je").put(inner.toString());
-            JSONArray freq = new JSONArray().put(new JSONArray().put(call));
-            String body = "f.req=" + URLEncoder.encode(freq.toString(), "UTF-8");
-
-            HttpURLConnection connection = (HttpURLConnection) new URL(
-                    "https://news.google.com/_/DotsSplashUi/data/batchexecute").openConnection();
-            connection.setRequestMethod("POST");
-            connection.setConnectTimeout(CONNECT_TIMEOUT);
-            connection.setReadTimeout(READ_TIMEOUT);
-            connection.setDoOutput(true);
-            connection.setRequestProperty("User-Agent", UA);
-            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");
-            connection.getOutputStream().write(body.getBytes("UTF-8"));
-            String response = readAll(connection, MAX_PAGE_BYTES);
-            connection.disconnect();
-            if (response == null) {
-                return null;
-            }
-            int split = response.indexOf("\n\n");
-            String json = split >= 0 ? response.substring(split + 2) : response;
-            try {
-                JSONArray outer = new JSONArray(json);
-                for (int i = 0; i < outer.length(); i++) {
-                    JSONArray row = outer.optJSONArray(i);
-                    if (row == null || row.length() < 3) {
-                        continue;
-                    }
-                    String payload = row.optString(2, null);
-                    if (payload == null || payload.isEmpty()) {
-                        continue;
-                    }
-                    JSONArray parsed = new JSONArray(payload);
-                    String url = parsed.optString(1, null);
-                    if (url != null && url.startsWith("http")) {
-                        return url;
-                    }
-                }
-            } catch (Exception ignored) {
-                // fall through to the plain pattern below
-            }
-            Matcher matcher = GARTURL.matcher(response);
-            if (matcher.find()) {
-                return matcher.group(1);
-            }
-        } catch (Exception ignored) {
-            // no resolution is better than a wrong one
-        }
-        return null;
-    }
-
-    /** First og:image or twitter:image on the page, made absolute. */
-    static String firstImage(String html, String pageUrl) {
-        Matcher meta = OG_IMAGE.matcher(html);
-        while (meta.find()) {
-            Matcher content = CONTENT_ATTR.matcher(meta.group());
-            if (!content.find()) {
-                continue;
-            }
-            String url = absolute(content.group(1).trim(), pageUrl);
-            if (url != null) {
-                return url;
-            }
-        }
-        return null;
-    }
-
-    static String absolute(String url, String pageUrl) {
-        if (url == null || url.isEmpty() || url.length() > 600) {
-            return null;
-        }
-        String lower = url.toLowerCase(java.util.Locale.ROOT);
-        if (lower.startsWith("data:") || lower.startsWith("javascript:")) {
-            return null;
-        }
-        if (lower.startsWith("http://") || lower.startsWith("https://")) {
-            return url;
-        }
-        try {
-            URL base = new URL(pageUrl);
-            if (url.startsWith("//")) {
-                return base.getProtocol() + ":" + url;
-            }
-            if (url.startsWith("/")) {
-                return base.getProtocol() + "://" + base.getHost() + url;
-            }
-            String path = base.getPath();
-            int slash = path.lastIndexOf('/');
-            String dir = slash >= 0 ? path.substring(0, slash + 1) : "/";
-            return base.getProtocol() + "://" + base.getHost() + dir + url;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private String fetchText(String url) {
-        HttpURLConnection connection = null;
-        try {
-            connection = (HttpURLConnection) new URL(url).openConnection();
-            connection.setConnectTimeout(CONNECT_TIMEOUT);
-            connection.setReadTimeout(READ_TIMEOUT);
-            connection.setInstanceFollowRedirects(true);
-            connection.setRequestProperty("User-Agent", UA);
-            connection.setRequestProperty("Accept", "text/html,application/xhtml+xml");
-            connection.setRequestProperty("Accept-Language", "ar,en;q=0.8");
-            connection.setRequestProperty("Accept-Encoding", "gzip");
-            int code = connection.getResponseCode();
-            if (code < 200 || code >= 400) {
-                return null;
-            }
-            return readAll(connection, MAX_PAGE_BYTES);
-        } catch (Exception e) {
-            return null;
-        } finally {
-            if (connection != null) {
-                connection.disconnect();
-            }
-        }
-    }
-
-    private static String readAll(HttpURLConnection connection, int limit) throws Exception {
-        InputStream stream = connection.getInputStream();
-        String encoding = connection.getContentEncoding();
-        if ("gzip".equalsIgnoreCase(encoding)) {
-            stream = new GZIPInputStream(stream);
-        }
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int read;
-        try {
-            while ((read = stream.read(buffer)) > 0) {
-                out.write(buffer, 0, read);
-                if (out.size() >= limit) {
-                    break;
-                }
-            }
-        } finally {
-            stream.close();
-        }
-        String charset = "UTF-8";
-        String contentType = connection.getContentType();
-        if (contentType != null) {
-            int marker = contentType.toLowerCase(java.util.Locale.ROOT).indexOf("charset=");
-            if (marker >= 0) {
-                charset = contentType.substring(marker + 8).split(";")[0].trim();
-            }
-        }
-        try {
-            return out.toString(charset);
-        } catch (Exception e) {
-            return out.toString("UTF-8");
-        }
-    }
-
-    private boolean onWifiOrUnmetered() {
-        if (connectivity == null) {
-            return true;
-        }
-        try {
-            Network network = connectivity.getActiveNetwork();
-            if (network == null) {
-                return false;
-            }
-            NetworkCapabilities caps = connectivity.getNetworkCapabilities(network);
-            if (caps == null) {
-                return false;
-            }
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                    || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) {
-                return true;
-            }
-            return !caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
-        } catch (Exception e) {
-            return false;
-        }
+        return url.length() > 70 ? url.substring(0, 70) + "..." : url;
     }
 
     private void loadCache() {
@@ -413,7 +199,7 @@ public final class LinkResolver {
             int read;
             while ((read = in.read(buffer)) > 0) {
                 out.write(buffer, 0, read);
-                if (out.size() > 2 * 1024 * 1024) {
+                if (out.size() > 3 * 1024 * 1024) {
                     break;
                 }
             }

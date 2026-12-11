@@ -2,6 +2,7 @@ package com.mrmaba.technews;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.GradientDrawable;
@@ -106,6 +107,19 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle, 
         NotificationHelper.ensureChannels(this);
         Scheduler.apply(this);
         askForNotificationPermission();
+
+        // Long-press the status line for the thumbnail log: what was resolved, what
+        // failed and why, so a bad round is never guesswork.
+        status.setOnLongClickListener(v -> {
+            List<String> lines = LinkResolver.debugLog();
+            String text = lines.isEmpty() ? "لا يوجد سجل بعد" : android.text.TextUtils.join("\n", lines);
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.thumbs_debug)
+                    .setMessage(text)
+                    .setPositiveButton(R.string.back, null)
+                    .show();
+            return true;
+        });
 
         repository.loadCached(new FeedRepository.Callback() {
             @Override

@@ -44,6 +44,62 @@ public final class ImageLoader {
     }
 
     /**
+     * Tries each address in turn and stops at the first one that decodes. Used for
+     * the fallback chain, where a publisher logo may be missing from one service.
+     */
+    public void loadChain(final String[] urls, final ImageView view, final Object token) {
+        if (view == null) {
+            return;
+        }
+        view.setTag(token);
+        if (urls == null || urls.length == 0) {
+            view.setImageDrawable(null);
+            return;
+        }
+        for (String url : urls) {
+            if (url == null) {
+                continue;
+            }
+            Bitmap hit = cache.get(url);
+            if (hit != null) {
+                view.setImageBitmap(hit);
+                return;
+            }
+        }
+        view.setImageDrawable(null);
+        pool.execute(new Runnable() {
+            @Override
+            public void run() {
+                Bitmap found = null;
+                for (String url : urls) {
+                    if (url == null) {
+                        continue;
+                    }
+                    found = cache.get(url);
+                    if (found == null) {
+                        found = download(url);
+                        if (found != null) {
+                            cache.put(url, found);
+                        }
+                    }
+                    if (found != null) {
+                        break;
+                    }
+                }
+                final Bitmap bitmap = found;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (bitmap != null && token != null && token.equals(view.getTag())) {
+                            view.setImageBitmap(bitmap);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    /**
      * Loads an image into a view that belongs to one row. The token is what that row
      * was bound to, so a recycled view never shows the previous story's picture.
      */

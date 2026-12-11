@@ -119,27 +119,46 @@ public class NewsAdapter extends BaseAdapter {
 
     private void bindThumb(final NewsItem item, final ImageView thumb) {
         final String link = item.link;
+        final Object token = link == null ? item.title : link;
         String image = item.imageUrl;
+        String[] known = link == null ? null : resolver.cached(link);
+        if ((image == null || image.isEmpty()) && known != null && known[1] != null && !known[1].isEmpty()) {
+            image = known[1];
+        }
+        ImageLoader.get().loadChain(chain(image, item.outletHost), thumb, token);
         if (image == null || image.isEmpty()) {
-            String[] known = resolver.cached(link);
-            if (known != null && known[1] != null && !known[1].isEmpty()) {
-                image = known[1];
+            if (link != null) {
+                bound.put(link, new WeakReference<>(thumb));
+                resolver.request(link, (resolvedLink, resolvedUrl, imageUrl) -> {
+                    WeakReference<ImageView> reference = bound.get(resolvedLink);
+                    ImageView view = reference == null ? null : reference.get();
+                    if (view != null && imageUrl != null && !imageUrl.isEmpty()) {
+                        ImageLoader.get().loadChain(chain(imageUrl, item.outletHost), view, resolvedLink);
+                    }
+                });
             }
         }
-        ImageLoader.get().load(image, thumb, link == null ? item.title : link);
-        if ((image == null || image.isEmpty()) && link != null) {
-            bound.put(link, new WeakReference<>(thumb));
-            resolver.request(link, (resolvedLink, resolvedUrl, imageUrl) -> {
-                if (imageUrl == null || imageUrl.isEmpty()) {
-                    return;
-                }
-                WeakReference<ImageView> reference = bound.get(resolvedLink);
-                ImageView view = reference == null ? null : reference.get();
-                if (view != null) {
-                    ImageLoader.get().load(imageUrl, view, resolvedLink);
-                }
-            });
+    }
+
+    /**
+     * What to put in the picture box, in order: the real picture, then the outlet's
+     * logo, so a row is never left as a plain grey box.
+     */
+    private static String[] chain(String image, String outletHost) {
+        if (image != null && !image.isEmpty()) {
+            if (outletHost == null || outletHost.isEmpty()) {
+                return new String[]{image};
+            }
+            return new String[]{image, logoUrl(outletHost)};
         }
+        if (outletHost != null && !outletHost.isEmpty()) {
+            return new String[]{logoUrl(outletHost)};
+        }
+        return new String[0];
+    }
+
+    private static String logoUrl(String host) {
+        return "https://www.google.com/s2/favicons?sz=128&domain=" + host;
     }
 
     private CharSequence metaFor(NewsItem item) {

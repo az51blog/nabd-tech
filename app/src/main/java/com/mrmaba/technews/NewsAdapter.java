@@ -1,7 +1,6 @@
 package com.mrmaba.technews;
 
 import android.content.Context;
-import android.text.format.DateUtils;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -22,14 +21,20 @@ public class NewsAdapter extends BaseAdapter {
         void onSaveToggle(NewsItem item);
     }
 
+    public interface OnItemOpen {
+        void onOpen(NewsItem item);
+    }
+
     private final LayoutInflater inflater;
     private final OnSaveToggle saveToggle;
+    private final OnItemOpen openListener;
     private final List<NewsItem> items = new ArrayList<>();
     private final Set<String> saved = new HashSet<>();
 
-    public NewsAdapter(Context context, OnSaveToggle saveToggle) {
+    public NewsAdapter(Context context, OnSaveToggle saveToggle, OnItemOpen openListener) {
         this.inflater = LayoutInflater.from(context);
         this.saveToggle = saveToggle;
+        this.openListener = openListener;
     }
 
     public void setItems(List<NewsItem> newItems) {
@@ -77,6 +82,9 @@ public class NewsAdapter extends BaseAdapter {
             holder.meta = view.findViewById(R.id.meta);
             holder.thumb = view.findViewById(R.id.thumb);
             holder.save = view.findViewById(R.id.save);
+            // A focusable child would swallow the row tap on some devices.
+            holder.save.setFocusable(false);
+            holder.save.setFocusableInTouchMode(false);
             view.setTag(holder);
         }
         Holder holder = (Holder) view.getTag();
@@ -91,19 +99,18 @@ public class NewsAdapter extends BaseAdapter {
                 saveToggle.onSaveToggle(item);
             }
         });
+        // Open from the row itself rather than relying on ListView item clicks.
+        view.setOnClickListener(v -> {
+            if (openListener != null) {
+                openListener.onOpen(item);
+            }
+        });
         return view;
     }
 
     private CharSequence metaFor(NewsItem item) {
-        long published = item.publishedAt;
-        long now = System.currentTimeMillis();
-        if (published > now) {
-            published = now;
-        }
-        String when = published > 0
-                ? DateUtils.getRelativeTimeSpanString(published, now, DateUtils.MINUTE_IN_MILLIS).toString()
-                : "";
-        return when.isEmpty() ? item.source : item.source + " · " + when;
+        String when = ArabicTime.relative(item.publishedAt);
+        return when.isEmpty() ? item.source : item.source + " \u00B7 " + when;
     }
 
     private static class Holder {

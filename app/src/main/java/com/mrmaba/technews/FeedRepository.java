@@ -163,7 +163,19 @@ public final class FeedRepository {
                 stream = new GZIPInputStream(stream);
             }
             String body = readAll(stream);
-            return FeedParser.parse(body, source);
+            List<NewsItem> parsed = FeedParser.parse(body, source);
+            if (!source.usesItemSource) {
+                return parsed;
+            }
+            // Aggregated topic feeds carry general news too; keep only stories that
+            // land in one of the tabs, so a crime story never shows in a tech app.
+            List<NewsItem> onTopic = new ArrayList<>();
+            for (NewsItem item : parsed) {
+                if (Categories.isOnTopic(item)) {
+                    onTopic.add(item);
+                }
+            }
+            return onTopic;
         } catch (Exception e) {
             return Collections.emptyList();
         } finally {
@@ -210,7 +222,8 @@ public final class FeedRepository {
                         object.optString("l"),
                         object.optString("s"),
                         object.optLong("d"),
-                        object.optString("i", null)
+                        object.optString("i", null),
+                        object.optString("h", "all")
                 ));
             }
         } catch (Exception ignored) {
@@ -236,6 +249,7 @@ public final class FeedRepository {
                 object.put("l", item.link);
                 object.put("s", item.source);
                 object.put("d", item.publishedAt);
+                object.put("h", item.hint);
                 if (item.imageUrl != null) {
                     object.put("i", item.imageUrl);
                 }

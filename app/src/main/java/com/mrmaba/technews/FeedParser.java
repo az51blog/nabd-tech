@@ -105,7 +105,7 @@ public final class FeedParser {
                                 String outlet = (source.usesItemSource && itemSource != null && !itemSource.isEmpty())
                                         ? clean(itemSource) : source.name;
                                 out.add(new NewsItem(clean(title), link.trim(), outlet,
-                                        parseDate(date), img));
+                                        parseDate(date), img, source.hint));
                             }
                             inItem = false;
                         }

@@ -69,6 +69,28 @@ public final class Prefs {
         return !disabledSources().contains(url);
     }
 
+    public int tabCount(String id) {
+        return prefs.getInt("tab_" + id, 0);
+    }
+
+    public void incrementTab(String id) {
+        prefs.edit().putInt("tab_" + id, tabCount(id) + 1).apply();
+    }
+
+    /** The tab he opens most, so the app can start there; الكل stays one tap away. */
+    public String preferredTab() {
+        String best = "all";
+        int bestCount = -1;
+        for (Categories.Category category : Categories.Category.values()) {
+            int count = tabCount(category.id);
+            if (count > bestCount) {
+                bestCount = count;
+                best = category.id;
+            }
+        }
+        return best;
+    }
+
     public String lastSeenLink() {
         return prefs.getString(KEY_LAST_SEEN, null);
     }

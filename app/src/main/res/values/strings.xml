@@ -4,6 +4,7 @@
     <string name="refresh">تحديث</string>
     <string name="empty">لا توجد أخبار بعد.\nاسحب لأسفل للتحديث.</string>
     <string name="search_empty">مفيش نتائج للبحث ده.</string>
+    <string name="category_empty">مفيش أخبار في القسم ده دلوقتي.</string>
     <string name="offline_cached">بتعرض آخر تحديث محفوظ</string>
     <string name="updated_now">تم التحديث</string>
     <string name="loading">بيحمّل…</string>

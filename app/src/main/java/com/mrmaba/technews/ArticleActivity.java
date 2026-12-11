@@ -73,7 +73,12 @@ public class ArticleActivity extends Activity {
             finish();
             return;
         }
-        web.loadUrl(url);
+        try {
+            web.loadUrl(url);
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.open_failed, Toast.LENGTH_SHORT).show();
+            finish();
+        }
     }
 
     @Override

@@ -4,14 +4,15 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
-import android.widget.AdapterView;
 import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -29,7 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle {
+public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle, NewsAdapter.OnItemOpen {
 
     private static final int REQ_NOTIFICATIONS = 101;
 
@@ -42,6 +43,8 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle {
     private TextView empty;
     private ProgressBar progress;
     private EditText search;
+    private LinearLayout tabsRow;
+    private Categories.Category selectedCategory = Categories.Category.ALL;
     private final List<NewsItem> allItems = new ArrayList<>();
 
     @Override
@@ -54,7 +57,8 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle {
         repository = new FeedRepository(this);
         savedStore = new SavedStore(this);
         prefs = new Prefs(this);
-        adapter = new NewsAdapter(this, this);
+        selectedCategory = Categories.Category.byId(prefs.preferredTab());
+        adapter = new NewsAdapter(this, this, this);
 
         ListView list = findViewById(R.id.list);
         swipe = findViewById(R.id.swipe);
@@ -62,6 +66,7 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle {
         empty = findViewById(R.id.empty);
         progress = findViewById(R.id.progress);
         search = findViewById(R.id.search);
+        tabsRow = findViewById(R.id.tabs);
         ImageButton refresh = findViewById(R.id.refresh);
         ImageButton settings = findViewById(R.id.settings);
         ImageButton saved = findViewById(R.id.saved);
@@ -70,13 +75,7 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle {
         swipe.setProgressBackgroundColorSchemeColor(getColor(R.color.surface));
         list.setAdapter(adapter);
         adapter.setSaved(savedLinks());
-
-        list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
-            @Override
-            public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                openArticle(adapter.getItem(position));
-            }
-        });
+        buildTabs();
 
         swipe.setOnRefreshListener(new SwipeRefreshLayout.OnRefreshListener() {
             @Override
@@ -125,6 +124,42 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle {
     protected void onResume() {
         super.onResume();
         adapter.setSaved(savedLinks());
+    }
+
+    private void buildTabs() {
+        tabsRow.removeAllViews();
+        for (final Categories.Category category : Categories.Category.values()) {
+            boolean selected = category == selectedCategory;
+            TextView chip = new TextView(this);
+            chip.setText(category.label);
+            chip.setTextSize(13f);
+            int padH = dp(14);
+            int padV = dp(8);
+            chip.setPadding(padH, padV, padH, padV);
+            GradientDrawable background = new GradientDrawable();
+            background.setCornerRadius(dp(20));
+            background.setColor(selected ? getColor(R.color.accent) : getColor(R.color.surface));
+            chip.setBackground(background);
+            chip.setTextColor(selected ? getColor(R.color.ink) : getColor(R.color.textMuted));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.setMarginEnd(dp(8));
+            chip.setLayoutParams(params);
+            chip.setOnClickListener(v -> {
+                if (selectedCategory == category) {
+                    return;
+                }
+                selectedCategory = category;
+                prefs.incrementTab(category.id);
+                buildTabs();
+                applyFilter(search.getText().toString());
+            });
+            tabsRow.addView(chip);
+        }
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void askForNotificationPermission() {
@@ -196,30 +231,43 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle {
 
     private void applyFilter(String query) {
         String q = query == null ? "" : query.trim();
-        if (q.isEmpty()) {
-            adapter.setItems(allItems);
-        } else {
-            List<NewsItem> filtered = new ArrayList<>();
-            for (NewsItem item : allItems) {
-                if ((item.title != null && item.title.contains(q))
-                        || (item.source != null && item.source.contains(q))) {
-                    filtered.add(item);
-                }
+        List<NewsItem> filtered = new ArrayList<>();
+        for (NewsItem item : allItems) {
+            boolean categoryOk = selectedCategory == Categories.Category.ALL
+                    || Categories.classify(item) == selectedCategory;
+            if (!categoryOk) {
+                continue;
             }
-            adapter.setItems(filtered);
+            if (q.isEmpty()
+                    || (item.title != null && item.title.contains(q))
+                    || (item.source != null && item.source.contains(q))) {
+                filtered.add(item);
+            }
         }
-        empty.setText(q.isEmpty() ? R.string.empty : R.string.search_empty);
-        empty.setVisibility(adapter.getCount() == 0 ? View.VISIBLE : View.GONE);
+        adapter.setItems(filtered);
+        if (filtered.isEmpty()) {
+            empty.setText(q.isEmpty() ? R.string.category_empty : R.string.search_empty);
+        }
+        empty.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
-    private void openArticle(NewsItem item) {
-        if (item == null || item.link == null) {
+    @Override
+    public void onOpen(NewsItem item) {
+        if (item == null) {
+            return;
+        }
+        if (item.link == null || item.link.isEmpty()) {
             Toast.makeText(this, R.string.open_failed, Toast.LENGTH_SHORT).show();
             return;
         }
-        Intent intent = new Intent(this, ArticleActivity.class);
-        intent.putExtra(ArticleActivity.EXTRA_URL, item.link);
-        intent.putExtra(ArticleActivity.EXTRA_TITLE, item.title);
-        startActivity(intent);
+        try {
+            Intent intent = new Intent(this, ArticleActivity.class);
+            intent.putExtra(ArticleActivity.EXTRA_URL, item.link);
+            intent.putExtra(ArticleActivity.EXTRA_TITLE, item.title);
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, getString(R.string.open_failed) + ": " + e.getClass().getSimpleName(),
+                    Toast.LENGTH_LONG).show();
+        }
     }
 }

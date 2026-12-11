@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.Set;
 
 /** The saved-for-later list, kept on the device. */
-public class SavedActivity extends Activity implements NewsAdapter.OnSaveToggle {
+public class SavedActivity extends Activity implements NewsAdapter.OnSaveToggle, NewsAdapter.OnItemOpen {
 
     private SavedStore store;
     private NewsAdapter adapter;
@@ -31,7 +31,7 @@ public class SavedActivity extends Activity implements NewsAdapter.OnSaveToggle 
         InsetsUtil.apply(findViewById(R.id.root));
 
         store = new SavedStore(this);
-        adapter = new NewsAdapter(this, this);
+        adapter = new NewsAdapter(this, this, this);
         ListView list = findViewById(R.id.list);
         empty = findViewById(R.id.empty);
         ImageButton back = findViewById(R.id.back);
@@ -41,13 +41,7 @@ public class SavedActivity extends Activity implements NewsAdapter.OnSaveToggle 
         list.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override
             public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
-                NewsItem item = adapter.getItem(position);
-                if (item.link != null) {
-                    Intent intent = new Intent(SavedActivity.this, ArticleActivity.class);
-                    intent.putExtra(ArticleActivity.EXTRA_URL, item.link);
-                    intent.putExtra(ArticleActivity.EXTRA_TITLE, item.title);
-                    startActivity(intent);
-                }
+                onOpen(adapter.getItem(position));
             }
         });
         load();
@@ -74,6 +68,17 @@ public class SavedActivity extends Activity implements NewsAdapter.OnSaveToggle 
             }
         }
         return links;
+    }
+
+    @Override
+    public void onOpen(NewsItem item) {
+        if (item == null || item.link == null) {
+            return;
+        }
+        Intent intent = new Intent(SavedActivity.this, ArticleActivity.class);
+        intent.putExtra(ArticleActivity.EXTRA_URL, item.link);
+        intent.putExtra(ArticleActivity.EXTRA_TITLE, item.title);
+        startActivity(intent);
     }
 
     @Override

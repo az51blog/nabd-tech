@@ -46,6 +46,10 @@ public class SettingsActivity extends Activity {
             Scheduler.apply(this);
         });
 
+        android.widget.Switch adblockSwitch = findViewById(R.id.adblock_switch);
+        adblockSwitch.setChecked(prefs.adBlockEnabled());
+        adblockSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> prefs.setAdBlockEnabled(isChecked));
+
         digestTime = findViewById(R.id.digest_time);
         updateDigestLabel();
         findViewById(R.id.digest_time_row).setOnClickListener(v -> pickTime());

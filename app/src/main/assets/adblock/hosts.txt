@@ -1,0 +1,77 @@
+# Local blocklist for Mrmaba Play / نبض التقنية.
+# One domain per line. A line matches that domain and every subdomain of it.
+# Global ad exchanges and trackers
+doubleclick.net
+googlesyndication.com
+googleadservices.com
+adservice.google.com
+google-analytics.com
+googletagmanager.com
+googletagservices.com
+2mdn.net
+adnxs.com
+adsrvr.org
+rubiconproject.com
+pubmatic.com
+openx.net
+casalemedia.com
+smartadserver.com
+criteo.com
+criteo.net
+taboola.com
+outbrain.com
+moatads.com
+doubleverify.com
+adsafeprotected.com
+scorecardresearch.com
+quantserve.com
+zedo.com
+media.net
+amazon-adsystem.com
+teads.tv
+adform.net
+33across.com
+sharethrough.com
+revcontent.com
+zergnet.com
+mgid.com
+adskeeper.com
+adskeeper.co.uk
+# Networks that carry most popunder / popup traffic on Arabic and Egyptian sites
+propellerads.com
+propellerpops.com
+popads.net
+popcash.net
+onclickads.net
+onclckds.com
+clickadu.com
+hilltopads.net
+adsterra.com
+adsterra.org
+adnium.com
+trafficstars.com
+juicyads.com
+exoclick.com
+exosrv.com
+trafficjunky.net
+bidvertiser.com
+adcash.com
+adspyglass.com
+tsyndicate.com
+# Arabic-market ad servers and news-site ad slots
+adservme.com
+adserving.ae
+ads.argaam.com
+ads.youm7.com
+ads.masrawy.com
+ad.masrawy.com
+ads.elwatannews.com
+ads.almasryalyoum.com
+adsservices.maktoob.com
+ads.maktoob.com
+adserver.arabyads.com
+ads.arabhardware.net
+# Popup / popunder script endpoints seen on Arabic news pages
+popunder.js
+popunder.net
+popup.adspirit.net

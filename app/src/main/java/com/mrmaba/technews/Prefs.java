@@ -31,6 +31,14 @@ public final class Prefs {
         prefs.edit().putBoolean(KEY_NOTIFY, value).apply();
     }
 
+    public boolean adBlockEnabled() {
+        return prefs.getBoolean("ad_block", true);
+    }
+
+    public void setAdBlockEnabled(boolean value) {
+        prefs.edit().putBoolean("ad_block", value).apply();
+    }
+
     public boolean digestEnabled() {
         return prefs.getBoolean(KEY_DIGEST, false);
     }

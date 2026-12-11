@@ -104,8 +104,11 @@ public final class FeedParser {
                                 }
                                 String outlet = (source.usesItemSource && itemSource != null && !itemSource.isEmpty())
                                         ? clean(itemSource) : source.name;
+                                // An aggregator's own topic is not a category: its items are
+                                // classified from the words in the headline only.
+                                String hint = source.usesItemSource ? "all" : source.hint;
                                 out.add(new NewsItem(clean(title), link.trim(), outlet,
-                                        parseDate(date), img, source.hint));
+                                        parseDate(date), img, hint, source.usesItemSource));
                             }
                             inItem = false;
                         }

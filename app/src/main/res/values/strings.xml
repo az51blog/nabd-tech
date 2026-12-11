@@ -28,7 +28,8 @@
     <string name="section_sources">المصادر</string>
     <string name="section_reading">القراءة</string>
     <string name="adblock_title">حجب الإعلانات والنوافذ المنبثقة</string>
-    <string name="adblock_note">بيحجب شبكات الإعلانات والتتبّع والنوافذ اللي بتفتح لوحدها. لو صفحة مش عايزة تفتح مع الحجب، التطبيق بيفتحها من غير حجب لوحده.</string>
+    <string name="adblock_note">بيحجب شبكات الإعلانات والتتبّع والنوافذ اللي بتفتح لوحدها، وبيرد على الإعلانات المحجوبة برد بديل عشان الصفحة متحسّش إن فيه حجب. لو صفحة مش عايزة تفتح مع الحجب، التطبيق بيفتحها من غير حجب لوحده.</string>
     <string name="adblock_fallback">الصفحة مش بتفتح مع الحجب، فتحتها من غير حجب.</string>
+    <string name="open_in_browser">افتحها في المتصفح</string>
     <string name="sources_note">كل المصادر عربية. اقفل أي مصدر مش عايزه، والتغيير يظهر مع أول تحديث.</string>
 </resources>

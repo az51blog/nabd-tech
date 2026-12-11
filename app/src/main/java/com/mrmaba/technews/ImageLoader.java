@@ -40,18 +40,29 @@ public final class ImageLoader {
     }
 
     public void load(final String url, final ImageView view) {
+        load(url, view, url);
+    }
+
+    /**
+     * Loads an image into a view that belongs to one row. The token is what that row
+     * was bound to, so a recycled view never shows the previous story's picture.
+     */
+    public void load(final String url, final ImageView view, final Object token) {
+        if (view == null) {
+            return;
+        }
         if (url == null || url.isEmpty()) {
-            view.setTag(null);
+            view.setTag(token);
             view.setImageDrawable(null);
             return;
         }
         Bitmap cached = cache.get(url);
         if (cached != null) {
-            view.setTag(url);
+            view.setTag(token);
             view.setImageBitmap(cached);
             return;
         }
-        view.setTag(url);
+        view.setTag(token);
         view.setImageDrawable(null);
         pool.execute(new Runnable() {
             @Override
@@ -63,7 +74,7 @@ public final class ImageLoader {
                 main.post(new Runnable() {
                     @Override
                     public void run() {
-                        if (bitmap != null && url.equals(view.getTag())) {
+                        if (bitmap != null && token != null && token.equals(view.getTag())) {
                             view.setImageBitmap(bitmap);
                         }
                     }
@@ -78,7 +89,7 @@ public final class ImageLoader {
             connection = (HttpURLConnection) new URL(url).openConnection();
             connection.setConnectTimeout(12000);
             connection.setReadTimeout(12000);
-            connection.setRequestProperty("User-Agent", "NabdTech/1.0 (Android)");
+            connection.setRequestProperty("User-Agent", "NabdTech/1.4 (Android)");
             connection.connect();
             InputStream stream = connection.getInputStream();
             BitmapFactory.Options bounds = new BitmapFactory.Options();
@@ -97,7 +108,7 @@ public final class ImageLoader {
             connection = (HttpURLConnection) new URL(url).openConnection();
             connection.setConnectTimeout(12000);
             connection.setReadTimeout(12000);
-            connection.setRequestProperty("User-Agent", "NabdTech/1.0 (Android)");
+            connection.setRequestProperty("User-Agent", "NabdTech/1.4 (Android)");
             InputStream second = connection.getInputStream();
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inSampleSize = sample;

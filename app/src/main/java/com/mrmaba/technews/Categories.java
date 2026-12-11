@@ -3,8 +3,14 @@ package com.mrmaba.technews;
 import java.util.Locale;
 
 /**
- * The five tabs. A story is classified from its title and its outlet name;
- * anything that does not clearly fit stays in "الكل" only.
+ * The five tabs. A story is classified from its title and its outlet name.
+ *
+ * Two rules matter for what he sees:
+ * - Film-festival, awards and box-office stories are not technology news, so they
+ *   are dropped instead of landing in a tab.
+ * - "الكل" is the technology list, so an aggregated story needs a real technology
+ *   signal to appear there. A film or series story without one lives only in the
+ *   films tab.
  */
 public final class Categories {
 
@@ -63,12 +69,42 @@ public final class Categories {
             "جائزة أوسكار", "أوسكار", "مهرجان سينمائي", "ترايلر", "تريلر", "الخيال العلمي", "دراما", "إثارة"
     };
 
+    /** Words that name a film or a series. */
+    private static final String[] FILM_CORE = {
+            "فيلم", "أفلام", "افلام", "مسلسل", "مسلسلات", "سينما", "سينمائي", "دراما", "هوليوود"
+    };
+
+    /**
+     * Film-business words. A story that names a film or series and also carries one of
+     * these is festival, awards or box-office news rather than technology, so it is
+     * dropped instead of filling a tab.
+     */
+    private static final String[] FILM_BUSINESS = {
+            "مهرجان", "جائزة", "جوائز", "شباك التذاكر", "إيرادات", "ايرادات", "أوسكار", "صناعة السينما",
+            "نقد سينمائي", "نجوم الفن", "مسابقة رسمية", "وزير الثقافة", "نقاد السينما"
+    };
+
+    /**
+     * Signals that a film or series story is really about technology, platforms or
+     * streaming. Only these keep a screen story in "الكل".
+     */
+    private static final String[] TECH_SIGNAL = {
+            "ذكاء اصطناعي", "ذكاء الاصطناعي", "تقنية", "تقني", "تطبيق", "منصة", "منصات", "رقمي", "إنترنت",
+            "انترنت", "أونلاين", "اونلاين", "ستريمنج", "streaming", "هاتف", "جوال", "روبوت", "بيانات",
+            "خوارزمية", "تحديث", "ios", "android", "أندرويد", "اندرويد", "google", "جوجل", "آبل", "ابل",
+            "apple", "مايكروسوفت", "microsoft", "ميتا", "meta", "openai", "chatgpt", "نتفليكس", "netflix",
+            "شاهد نت", "shahid", "ديزني", "disney", "برايم", "prime video", "hbo", "osn", "يوتيوب", "youtube",
+            "واقع افتراضي", "vr ", "cgv", "مؤثرات بصرية"
+    };
+
     private Categories() {
     }
 
     public static Category classify(NewsItem item) {
-        String text = ((item.title == null ? "" : item.title) + " " + (item.source == null ? "" : item.source))
-                .toLowerCase(Locale.ROOT);
+        String text = lower(item.title, item.source);
+        if (isFilmBusiness(text)) {
+            return Category.ALL;
+        }
         int ai = hits(text, AI);
         int phones = hits(text, PHONES);
         int dev = hits(text, DEV);
@@ -104,6 +140,35 @@ public final class Categories {
     /** True when the story belongs to one of the tabs rather than "الكل" only. */
     public static boolean isOnTopic(NewsItem item) {
         return classify(item) != Category.ALL;
+    }
+
+    /**
+     * Whether a story belongs in "الكل". Direct Arabic outlets are technology sites,
+     * so everything they publish shows. An aggregated story shows only when it lands
+     * in a technology tab, or when it is a film story that is really about platforms
+     * or streaming.
+     */
+    public static boolean showsInAll(NewsItem item) {
+        if (!item.aggregated) {
+            return true;
+        }
+        Category category = classify(item);
+        if (category == Category.ALL) {
+            return false;
+        }
+        if (category == Category.SCREEN) {
+            return hits(lower(item.title, item.source), TECH_SIGNAL) > 0;
+        }
+        return true;
+    }
+
+    /** True when the title names a film or series and is about the film business. */
+    private static boolean isFilmBusiness(String text) {
+        return hits(text, FILM_CORE) > 0 && hits(text, FILM_BUSINESS) > 0;
+    }
+
+    private static String lower(String title, String source) {
+        return ((title == null ? "" : title) + " " + (source == null ? "" : source)).toLowerCase(Locale.ROOT);
     }
 
     private static int hits(String text, String[] words) {

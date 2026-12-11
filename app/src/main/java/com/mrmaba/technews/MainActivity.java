@@ -124,6 +124,8 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle, 
     protected void onResume() {
         super.onResume();
         adapter.setSaved(savedLinks());
+        // Images resolved while he was reading are on disk now.
+        adapter.notifyDataSetChanged();
     }
 
     private void buildTabs() {
@@ -207,6 +209,7 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle, 
         if (showSpinner) {
             progress.setVisibility(View.VISIBLE);
         }
+        LinkResolver.get(this).startRefresh();
         status.setText(R.string.loading);
         repository.refresh(new FeedRepository.Callback() {
             @Override
@@ -234,7 +237,8 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle, 
         List<NewsItem> filtered = new ArrayList<>();
         for (NewsItem item : allItems) {
             boolean categoryOk = selectedCategory == Categories.Category.ALL
-                    || Categories.classify(item) == selectedCategory;
+                    ? Categories.showsInAll(item)
+                    : Categories.classify(item) == selectedCategory;
             if (!categoryOk) {
                 continue;
             }
@@ -262,7 +266,12 @@ public class MainActivity extends Activity implements NewsAdapter.OnSaveToggle, 
         }
         try {
             Intent intent = new Intent(this, ArticleActivity.class);
-            intent.putExtra(ArticleActivity.EXTRA_URL, item.link);
+            // Google News links are resolved to the publisher's own address when the
+            // thumbnail was fetched, which also skips Google's redirect page.
+            String[] resolved = LinkResolver.get(this).cached(item.link);
+            String target = resolved != null && resolved[0] != null && !resolved[0].isEmpty()
+                    ? resolved[0] : item.link;
+            intent.putExtra(ArticleActivity.EXTRA_URL, target);
             intent.putExtra(ArticleActivity.EXTRA_TITLE, item.title);
             startActivity(intent);
         } catch (Exception e) {

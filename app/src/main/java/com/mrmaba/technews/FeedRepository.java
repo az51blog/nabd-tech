@@ -39,6 +39,13 @@ public final class FeedRepository {
 
     private static final int MAX_ITEMS = 150;
     private static final int PER_FEED_TIMEOUT_MS = 15000;
+    /**
+     * A direct Arabic outlet is worth this much freshness against an aggregator item,
+     * so his own sources are not pushed under a wall of Google News rows.
+     */
+    private static final long DIRECT_SOURCE_BONUS_MS = 4L * 60 * 60 * 1000;
+
+    private int lastOkCount;
 
     private final File cacheFile;
     private final Prefs prefs;
@@ -65,7 +72,7 @@ public final class FeedRepository {
     public void refresh(final Callback callback) {
         orchestration.execute(() -> {
             final List<NewsItem> items = refreshBlocking();
-            final int ok = countReachable();
+            final int ok = lastOkCount;
             main.post(() -> callback.onLoaded(items, false, ok,
                     items.isEmpty() ? "no feed could be reached" : null));
         });
@@ -89,6 +96,7 @@ public final class FeedRepository {
             tasks.add(() -> fetchFeed(source));
         }
         List<NewsItem> merged = new ArrayList<>();
+        int ok = 0;
         try {
             List<Future<List<NewsItem>>> results = workers.invokeAll(tasks, 45, TimeUnit.SECONDS);
             for (Future<List<NewsItem>> future : results) {
@@ -96,6 +104,7 @@ public final class FeedRepository {
                     List<NewsItem> items = future.get();
                     if (items != null && !items.isEmpty()) {
                         merged.addAll(items);
+                        ok++;
                     }
                 } catch (Exception ignored) {
                     // skip this feed
@@ -105,6 +114,7 @@ public final class FeedRepository {
             // fall through with whatever arrived
         }
         workers.shutdownNow();
+        lastOkCount = ok;
 
         merged = dedupeAndSort(merged);
         if (!merged.isEmpty()) {
@@ -114,13 +124,7 @@ public final class FeedRepository {
     }
 
     private int countReachable() {
-        int ok = 0;
-        for (FeedSource source : FeedSource.ALL) {
-            if (prefs.isSourceEnabled(source.url) && !fetchFeed(source).isEmpty()) {
-                ok++;
-            }
-        }
-        return ok;
+        return lastOkCount;
     }
 
     private List<NewsItem> dedupeAndSort(List<NewsItem> items) {
@@ -135,13 +139,17 @@ public final class FeedRepository {
         Collections.sort(unique, new Comparator<NewsItem>() {
             @Override
             public int compare(NewsItem a, NewsItem b) {
-                return Long.compare(b.publishedAt, a.publishedAt);
+                return Long.compare(rank(b), rank(a));
             }
         });
         if (unique.size() > MAX_ITEMS) {
             return new ArrayList<>(unique.subList(0, MAX_ITEMS));
         }
         return unique;
+    }
+
+    private static long rank(NewsItem item) {
+        return item.publishedAt + (item.aggregated ? 0L : DIRECT_SOURCE_BONUS_MS);
     }
 
     private List<NewsItem> fetchFeed(FeedSource source) {
@@ -223,7 +231,8 @@ public final class FeedRepository {
                         object.optString("s"),
                         object.optLong("d"),
                         object.optString("i", null),
-                        object.optString("h", "all")
+                        object.optString("h", "all"),
+                        object.optBoolean("a", false)
                 ));
             }
         } catch (Exception ignored) {
@@ -250,6 +259,7 @@ public final class FeedRepository {
                 object.put("s", item.source);
                 object.put("d", item.publishedAt);
                 object.put("h", item.hint);
+                object.put("a", item.aggregated);
                 if (item.imageUrl != null) {
                     object.put("i", item.imageUrl);
                 }
